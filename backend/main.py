@@ -1,0 +1,574 @@
+
+from fastapi import FastAPI, UploadFile, File, HTTPException
+import ast
+import io
+import zipfile
+from pathlib import PurePosixPath
+from impact_analyzer import analyze_change_impact
+from dependency_analyzer import analyze_dependencies
+from codebase_qa import answer_codebase_question
+from impact_ai import generate_ai_impact_report
+from fastapi.middleware.cors import CORSMiddleware
+app = FastAPI(
+    title="CodeLens API",
+    description=(
+        "An Agentic RAG system for codebase understanding "
+        "and change impact analysis"
+    ),
+    version="0.3.0",
+)
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["http://localhost:5173"],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+MAX_UPLOAD_SIZE = 10 * 1024 * 1024  # 10 MB ZIP upload
+MAX_SOURCE_SIZE = 5 * 1024 * 1024   # 5 MB Python source total
+MAX_FILES = 500
+
+
+@app.get("/")
+def home():
+    return {
+        "message": "Welcome to CodeLens",
+        "status": "running",
+    }
+
+
+@app.get("/health")
+def health_check():
+    return {
+        "status": "healthy",
+        "service": "CodeLens Backend",
+    }
+
+
+def analyze_python_file(file_path, source_code):
+    """Extract code structure without executing the source code."""
+
+    try:
+        tree = ast.parse(source_code)
+    except SyntaxError as error:
+        return {
+            "file": file_path,
+            "error": (
+                f"Syntax error at line {error.lineno}: "
+                f"{error.msg}"
+            ),
+            "functions": [],
+            "classes": [],
+            "imports": [],
+        }
+
+    functions = []
+    classes = []
+    imports = []
+
+    for node in ast.walk(tree):
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            functions.append({
+                "name": node.name,
+                "line": node.lineno,
+                "end_line": node.end_lineno,
+                "parameters": [
+                    arg.arg for arg in node.args.args
+                ],
+                "is_async": isinstance(node, ast.AsyncFunctionDef),
+            })
+
+        elif isinstance(node, ast.ClassDef):
+            classes.append({
+                "name": node.name,
+                "line": node.lineno,
+                "end_line": node.end_lineno,
+                "methods": [
+                    item.name
+                    for item in node.body
+                    if isinstance(
+                        item,
+                        (ast.FunctionDef, ast.AsyncFunctionDef),
+                    )
+                ],
+            })
+
+        elif isinstance(node, ast.Import):
+            for alias in node.names:
+                imports.append({
+                    "module": alias.name,
+                    "line": node.lineno,
+                })
+
+        elif isinstance(node, ast.ImportFrom):
+            imports.append({
+                "module": node.module or "",
+                "line": node.lineno,
+            })
+
+    return {
+        "file": file_path,
+        "functions": sorted(
+            functions, key=lambda item: item["line"]
+        ),
+        "classes": sorted(
+            classes, key=lambda item: item["line"]
+        ),
+        "imports": sorted(
+            imports, key=lambda item: item["line"]
+        ),
+    }
+
+
+@app.post("/analyze-repository")
+async def analyze_repository(file: UploadFile = File(...)):
+    """Analyze Python files in a ZIP without executing them."""
+
+    if (
+        not file.filename
+        or not file.filename.lower().endswith(".zip")
+    ):
+        raise HTTPException(
+            status_code=400,
+            detail="Please upload a ZIP file.",
+        )
+
+    archive_bytes = await file.read(MAX_UPLOAD_SIZE + 1)
+
+    if len(archive_bytes) > MAX_UPLOAD_SIZE:
+        raise HTTPException(
+            status_code=413,
+            detail="ZIP file exceeds the 10 MB upload limit.",
+        )
+
+    file_sources = {}
+    results = []
+    total_source_size = 0
+    skipped_files = 0
+
+    ignored_directories = {
+        ".git",
+        ".venv",
+        "venv",
+        "__pycache__",
+        "node_modules",
+        "build",
+        "dist",
+    }
+
+    try:
+        with zipfile.ZipFile(io.BytesIO(archive_bytes)) as archive:
+            entries = [
+                info for info in archive.infolist()
+                if not info.is_dir()
+            ]
+
+            if len(entries) > MAX_FILES:
+                raise HTTPException(
+                    status_code=400,
+                    detail="ZIP contains too many files (maximum 500).",
+                )
+
+            for info in entries:
+                path = PurePosixPath(info.filename)
+
+                # Reject unsafe paths.
+                if (
+                    path.is_absolute()
+                    or ".." in path.parts
+                    or "\\" in info.filename
+                ):
+                    skipped_files += 1
+                    continue
+
+                # Ignore dependency, generated and version-control folders.
+                if any(
+                    part in ignored_directories
+                    for part in path.parts
+                ):
+                    skipped_files += 1
+                    continue
+
+                # Analyze Python files only.
+                if path.suffix.lower() != ".py":
+                    skipped_files += 1
+                    continue
+
+                if info.file_size > MAX_SOURCE_SIZE:
+                    raise HTTPException(
+                        status_code=413,
+                        detail=(
+                            "A Python source file exceeds "
+                            "the 5 MB size limit."
+                        ),
+                    )
+
+                total_source_size += info.file_size
+
+                if total_source_size > MAX_SOURCE_SIZE:
+                    raise HTTPException(
+                        status_code=413,
+                        detail=(
+                            "Total Python source exceeds "
+                            "the 5 MB size limit."
+                        ),
+                    )
+
+                source_bytes = archive.read(info)
+                source_code = source_bytes.decode(
+                    "utf-8", errors="replace"
+                )
+
+                file_sources[info.filename] = source_code
+
+                results.append(
+                    analyze_python_file(
+                        info.filename,
+                        source_code,
+                    )
+                )
+
+    except zipfile.BadZipFile:
+        raise HTTPException(
+            status_code=400,
+            detail="The uploaded file is not a valid ZIP archive.",
+        )
+
+    # Analyze relationships between files and function definitions.
+    dependencies = analyze_dependencies(file_sources)
+
+    return {
+        "repository": file.filename,
+        "python_files_analyzed": len(results),
+        "skipped_files": skipped_files,
+        "results": results,
+        "dependencies": dependencies,
+    }
+
+@app.post("/analyze-impact")
+async def analyze_impact(
+    file: UploadFile = File(...),
+    target_function: str = "calculate_total",
+):
+    """Analyze repository dependencies and estimate change impact."""
+
+    if (
+        not file.filename
+        or not file.filename.lower().endswith(".zip")
+    ):
+        raise HTTPException(
+            status_code=400,
+            detail="Please upload a ZIP file.",
+        )
+
+    archive_bytes = await file.read(MAX_UPLOAD_SIZE + 1)
+
+    if len(archive_bytes) > MAX_UPLOAD_SIZE:
+        raise HTTPException(
+            status_code=413,
+            detail="ZIP file exceeds the 10 MB upload limit.",
+        )
+
+    file_sources = {}
+    total_source_size = 0
+    ignored_directories = {
+        ".git", ".venv", "venv", "__pycache__",
+        "node_modules", "build", "dist",
+    }
+
+    try:
+        with zipfile.ZipFile(io.BytesIO(archive_bytes)) as archive:
+            entries = [
+                info for info in archive.infolist()
+                if not info.is_dir()
+            ]
+
+            if len(entries) > MAX_FILES:
+                raise HTTPException(
+                    status_code=400,
+                    detail="ZIP contains too many files (maximum 500).",
+                )
+
+            for info in entries:
+                path = PurePosixPath(info.filename)
+
+                if (
+                    path.is_absolute()
+                    or ".." in path.parts
+                    or "\\" in info.filename
+                ):
+                    continue
+
+                if any(
+                    part in ignored_directories
+                    for part in path.parts
+                ):
+                    continue
+
+                if path.suffix.lower() != ".py":
+                    continue
+
+                if info.file_size > MAX_SOURCE_SIZE:
+                    raise HTTPException(
+                        status_code=413,
+                        detail="A Python source file exceeds the size limit.",
+                    )
+
+                total_source_size += info.file_size
+
+                if total_source_size > MAX_SOURCE_SIZE:
+                    raise HTTPException(
+                        status_code=413,
+                        detail="Total Python source exceeds the 5 MB limit.",
+                    )
+
+                source_code = archive.read(info).decode(
+                    "utf-8", errors="replace"
+                )
+
+                file_sources[info.filename] = source_code
+
+    except zipfile.BadZipFile:
+        raise HTTPException(
+            status_code=400,
+            detail="The uploaded file is not a valid ZIP archive.",
+        )
+
+    if not file_sources:
+        raise HTTPException(
+            status_code=400,
+            detail="No Python source files were found in the ZIP.",
+        )
+
+    dependencies = analyze_dependencies(file_sources)
+
+    impact = analyze_change_impact(
+        dependencies,
+        target_function,
+    )
+
+    return {
+        "repository": file.filename,
+        "target_function": target_function,
+        "impact_report": impact,
+    }
+
+@app.post("/ask-codebase")
+async def ask_codebase(
+    question: str,
+    file: UploadFile = File(...),
+):
+    if not file.filename or not file.filename.lower().endswith(".zip"):
+        raise HTTPException(
+            status_code=400,
+            detail="Please upload a ZIP file.",
+        )
+
+    contents = await file.read()
+
+    if len(contents) > 10 * 1024 * 1024:
+        raise HTTPException(
+            status_code=413,
+            detail="ZIP file exceeds the 10 MB limit.",
+        )
+
+    file_sources = {}
+
+    ignored_directories = {
+        ".git",
+        ".venv",
+        "venv",
+        "__pycache__",
+        "node_modules",
+        "dist",
+        "build",
+    }
+
+    max_source_bytes = 5 * 1024 * 1024
+    total_source_bytes = 0
+    max_files = 500
+
+    try:
+        with zipfile.ZipFile(io.BytesIO(contents)) as archive:
+            for entry in archive.infolist():
+                if entry.is_dir():
+                    continue
+
+                path = PurePosixPath(entry.filename)
+
+                # Reject absolute paths and unsafe ZIP entries.
+                if path.is_absolute() or ".." in path.parts:
+                    continue
+
+                if any(
+                    part.lower() in ignored_directories
+                    for part in path.parts
+                ):
+                    continue
+
+                if path.suffix.lower() != ".py":
+                    continue
+
+                if len(file_sources) >= max_files:
+                    break
+
+                # Avoid extracting unusually large individual files.
+                if entry.file_size > max_source_bytes:
+                    continue
+
+                if total_source_bytes + entry.file_size > max_source_bytes:
+                    break
+
+                try:
+                    source_code = archive.read(entry).decode("utf-8")
+                except (UnicodeDecodeError, RuntimeError):
+                    continue
+
+                file_sources[entry.filename] = source_code
+                total_source_bytes += entry.file_size
+
+    except zipfile.BadZipFile:
+        raise HTTPException(
+            status_code=400,
+            detail="The uploaded file is not a valid ZIP archive.",
+        )
+
+    if not file_sources:
+        raise HTTPException(
+            status_code=400,
+            detail="No usable Python files were found in the ZIP.",
+        )
+
+    if not question.strip():
+        raise HTTPException(
+            status_code=400,
+            detail="Question cannot be empty.",
+        )
+
+    try:
+        answer = answer_codebase_question(
+            file_sources,
+            question.strip(),
+        )
+    except Exception as error:
+        raise HTTPException(
+            status_code=502,
+            detail=f"Gemini request failed: {str(error)}",
+        )
+
+    return {
+    "repository": file.filename,
+    "question": question,
+    "python_files_used": len(file_sources),
+    "answer": answer["answer"],
+    "retrieved_chunks": answer["retrieved_chunks"],
+}
+
+@app.post("/analyze-impact-ai")
+async def analyze_impact_ai(
+    target_function: str,
+    file: UploadFile = File(...),
+):
+    if not file.filename or not file.filename.lower().endswith(".zip"):
+        raise HTTPException(
+            status_code=400,
+            detail="Please upload a ZIP file.",
+        )
+
+    contents = await file.read()
+
+    if len(contents) > 10 * 1024 * 1024:
+        raise HTTPException(
+            status_code=413,
+            detail="ZIP file exceeds the 10 MB limit.",
+        )
+
+    file_sources = {}
+    ignored_directories = {
+        ".git", ".venv", "venv", "__pycache__",
+        "node_modules", "dist", "build",
+    }
+    max_source_bytes = 5 * 1024 * 1024
+    total_source_bytes = 0
+
+    try:
+        with zipfile.ZipFile(io.BytesIO(contents)) as archive:
+            for entry in archive.infolist():
+                if entry.is_dir():
+                    continue
+
+                path = PurePosixPath(entry.filename)
+
+                if path.is_absolute() or ".." in path.parts:
+                    continue
+
+                if any(
+                    part.lower() in ignored_directories
+                    for part in path.parts
+                ):
+                    continue
+
+                if path.suffix.lower() != ".py":
+                    continue
+
+                if len(file_sources) >= 500:
+                    break
+
+                if entry.file_size > max_source_bytes:
+                    continue
+
+                if total_source_bytes + entry.file_size > max_source_bytes:
+                    break
+
+                try:
+                    source_code = archive.read(entry).decode("utf-8")
+                except (UnicodeDecodeError, RuntimeError):
+                    continue
+
+                file_sources[entry.filename] = source_code
+                total_source_bytes += entry.file_size
+
+    except zipfile.BadZipFile:
+        raise HTTPException(
+            status_code=400,
+            detail="The uploaded file is not a valid ZIP archive.",
+        )
+
+    if not file_sources:
+        raise HTTPException(
+            status_code=400,
+            detail="No usable Python files were found in the ZIP.",
+        )
+
+    dependencies = analyze_dependencies(file_sources)
+
+    static_report = analyze_change_impact(
+        dependencies,
+        target_function,
+    )
+
+    
+    try:
+        ai_report = generate_ai_impact_report(
+            file_sources,
+            target_function,
+            static_report,
+        )
+    except Exception as error:
+        print(
+            f"AI impact analysis error: "
+            f"{type(error).__name__}: {error}"
+        )
+        raise HTTPException(
+            status_code=502,
+            detail=(
+                f"AI impact analysis failed: "
+                f"{type(error).__name__}: {error}"
+            ),
+        )
+
+    return {
+        "repository": file.filename,
+        "target_function": target_function,
+        "impact_report": ai_report,
+    }
