@@ -34,12 +34,22 @@ function App() {
   const [askLoading, setAskLoading] = useState(false);
   const [askError, setAskError] = useState("");
 
+  // Agentic Analysis state
+  const [agentFile, setAgentFile] = useState(null);
+  const [agentRequest, setAgentRequest] = useState(
+    "What happens if calculate_total is modified?"
+  );
+  const [agentResult, setAgentResult] = useState(null);
+  const [agentLoading, setAgentLoading] = useState(false);
+  const [agentError, setAgentError] = useState("");
+
   const menuItems = [
     "Overview",
     "Repository Analysis",
     "Change Impact",
     "AI Impact Report",
     "Ask Your Codebase",
+    "Agentic Analysis",
   ];
 
   // -----------------------------------------
@@ -911,6 +921,253 @@ function App() {
   }
 
   // -----------------------------------------
+  // Agentic Analysis
+  // -----------------------------------------
+  async function handleAgentAnalysis() {
+    if (!agentFile) {
+      setAgentError("Please select a repository ZIP file.");
+      return;
+    }
+
+    if (!agentFile.name.toLowerCase().endsWith(".zip")) {
+      setAgentError("Please select a valid ZIP file.");
+      return;
+    }
+
+    if (!agentRequest.trim()) {
+      setAgentError("Please describe what you want the agent to analyze.");
+      return;
+    }
+
+    const formData = new FormData();
+    formData.append("file", agentFile);
+
+    setAgentLoading(true);
+    setAgentError("");
+    setAgentResult(null);
+
+    try {
+      const query = new URLSearchParams({
+        request: agentRequest.trim(),
+      });
+
+      const response = await fetch(
+        `${API_BASE_URL}/agent/analyze?${query.toString()}`,
+        {
+          method: "POST",
+          body: formData,
+        }
+      );
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        throw new Error(
+          data.detail || "Agentic analysis failed."
+        );
+      }
+
+      setAgentResult(data);
+    } catch (err) {
+      setAgentError(
+        err.message ||
+          "Could not connect to the FastAPI backend. Check that it is running."
+      );
+    } finally {
+      setAgentLoading(false);
+    }
+  }
+
+  function renderAgenticAnalysis() {
+    return (
+      <section className="content-panel repository-panel agent-panel">
+        <div className="panel-icon">{getIcon("Agentic Analysis")}</div>
+
+        <h2>Agentic Codebase Analysis</h2>
+        <p>
+          Give CodeLens a goal in natural language. The agent can inspect
+          repository structure, trace change impact, search relevant code,
+          and generate an AI impact report by choosing the tools it needs.
+        </p>
+
+        <form
+          className="impact-form"
+          onSubmit={(event) => {
+            event.preventDefault();
+            handleAgentAnalysis();
+          }}
+        >
+          <label htmlFor="agent-repository-file">Repository ZIP file</label>
+          <input
+            id="agent-repository-file"
+            type="file"
+            accept=".zip,application/zip"
+            onChange={(event) => {
+              setAgentFile(event.target.files?.[0] || null);
+              setAgentResult(null);
+              setAgentError("");
+            }}
+          />
+
+          {agentFile && (
+            <p className="agent-selected-file">
+              Selected repository: <strong>{agentFile.name}</strong>
+            </p>
+          )}
+
+          <label htmlFor="agent-request">What should the agent investigate?</label>
+          <textarea
+            id="agent-request"
+            rows={4}
+            value={agentRequest}
+            placeholder="e.g. What happens if calculate_total is modified?"
+            onChange={(event) => {
+              setAgentRequest(event.target.value);
+              setAgentResult(null);
+              setAgentError("");
+            }}
+          />
+
+          <div className="agent-examples">
+            <span>Try an example:</span>
+            <button
+              type="button"
+              className="agent-example-button"
+              onClick={() => {
+                setAgentRequest("What happens if calculate_total is modified?");
+                setAgentResult(null);
+                setAgentError("");
+              }}
+            >
+              Change impact
+            </button>
+            <button
+              type="button"
+              className="agent-example-button"
+              onClick={() => {
+                setAgentRequest("Where is calculate_total defined and how is it used?");
+                setAgentResult(null);
+                setAgentError("");
+              }}
+            >
+              Find code usage
+            </button>
+            <button
+              type="button"
+              className="agent-example-button"
+              onClick={() => {
+                setAgentRequest("Inspect the repository and identify important dependencies.");
+                setAgentResult(null);
+                setAgentError("");
+              }}
+            >
+              Inspect dependencies
+            </button>
+          </div>
+
+          <button
+            type="submit"
+            className="primary-button"
+            disabled={agentLoading}
+          >
+            {agentLoading ? "Agent is working..." : "Run Agentic Analysis"}
+          </button>
+        </form>
+
+        {agentLoading && (
+          <div className="agent-working" role="status">
+            <span className="agent-working-dot" />
+            <div>
+              <strong>CodeLens Agent is analyzing your repository</strong>
+              <p>
+                The agent is deciding which analysis tools to use. This may
+                take a little longer than a standard codebase query.
+              </p>
+            </div>
+          </div>
+        )}
+
+        {agentError && (
+          <p className="repository-error" role="alert">{agentError}</p>
+        )}
+
+        {agentResult && (
+          <div className="repository-results ai-report agent-results">
+            <div className="ai-report-heading">
+              <div>
+                <span className="ai-report-eyebrow">
+                  CODELENS · AGENTIC WORKFLOW
+                </span>
+                <h3>Agent analysis completed</h3>
+                <p>
+                  Repository: <strong>{agentResult.repository || agentFile?.name}</strong>
+                </p>
+                <p>
+                  Python files used: <strong>{agentResult.python_files_used ?? "—"}</strong>
+                </p>
+              </div>
+              <span className="ai-report-success">Response received</span>
+            </div>
+
+            <section className="ai-report-section">
+              <h3>Your Request</h3>
+              <p>{agentResult.request || agentRequest}</p>
+            </section>
+
+            <section className="ai-report-section">
+              <h3>Agent Answer</h3>
+              <p className="ask-answer">{agentResult.agent_answer || "The agent did not return an answer."}</p>
+            </section>
+
+            <section className="ai-report-section">
+              <h3>Tools Used</h3>
+              {Array.isArray(agentResult.tools_used) && agentResult.tools_used.length > 0 ? (
+                <>
+                  <p className="agent-tool-description">
+                    The agent selected the following tools while working on your request.
+                  </p>
+                  <div className="agent-tool-list">
+                    {agentResult.tools_used.map((tool, index) => (
+                      <div className="agent-tool-item" key={`${tool}-${index}`}>
+                        <span className="agent-tool-step">{String(index + 1).padStart(2, "0")}</span>
+                        <div>
+                          <strong>{formatLabel(tool)}</strong>
+                          <p>{getAgentToolDescription(tool)}</p>
+                        </div>
+                        <span className="agent-tool-check">✓</span>
+                      </div>
+                    ))}
+                  </div>
+                </>
+              ) : (
+                <p>The response did not include a tool-use trace.</p>
+              )}
+              {agentResult.tool_call_limit !== undefined && (
+                <p className="agent-limit-note">
+                  Maximum tool calls allowed for this run: {agentResult.tool_call_limit}
+                </p>
+              )}
+            </section>
+
+            <details className="ai-raw-details">
+              <summary>View complete agent response data</summary>
+              <DataValue value={agentResult} />
+            </details>
+          </div>
+        )}
+
+        <button
+          type="button"
+          className="primary-button"
+          onClick={() => setActivePage("Overview")}
+        >
+          Back to Overview
+        </button>
+      </section>
+    );
+  }
+
+  // -----------------------------------------
   // Main Dashboard
   // -----------------------------------------
   return (
@@ -954,6 +1211,8 @@ function App() {
               ? "Generating AI report"
               : askLoading
               ? "Answering codebase question"
+              : agentLoading
+              ? "Running agentic analysis"
               : "Ready to connect"}
           </strong>
         </div>
@@ -997,6 +1256,8 @@ function App() {
           renderAIImpactReport()
         ) : activePage === "Ask Your Codebase" ? (
           renderAskCodebase()
+        ) : activePage === "Agentic Analysis" ? (
+          renderAgenticAnalysis()
         ) : (
           <section className="content-panel">
             <div className="panel-icon">
@@ -1034,6 +1295,7 @@ function getIcon(item) {
     "Change Impact": "⌘",
     "AI Impact Report": "✧",
     "Ask Your Codebase": "◉",
+    "Agentic Analysis": "✧",
   };
 
   return icons[item] || "•";
@@ -1042,6 +1304,16 @@ function getIcon(item) {
 // -----------------------------------------
 // Readable API response formatting
 // -----------------------------------------
+function getAgentToolDescription(tool) {
+  const descriptions = {
+    inspect_repository: "Lists Python files, functions, classes, and imports.",
+    inspect_change_impact: "Finds direct and indirect functions affected by a target function change.",
+    search_codebase: "Retrieves relevant code and answers a repository question.",
+    create_impact_report: "Builds an AI-assisted report with potential risks and suggested tests.",
+  };
+  return descriptions[tool] || "A repository analysis tool was invoked by the agent.";
+}
+
 function formatLabel(key) {
   return key
     .replace(/_/g, " ")

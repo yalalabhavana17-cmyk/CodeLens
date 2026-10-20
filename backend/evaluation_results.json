@@ -1,0 +1,283 @@
+{
+  "baseline": "static_dependency_analysis",
+  "cases_evaluated": 8,
+  "aggregate_micro_metrics": {
+    "true_positives": 9,
+    "false_positives": 0,
+    "false_negatives": 0,
+    "precision": 1.0,
+    "recall": 1.0,
+    "f1": 1.0
+  },
+  "aggregate_resolution_coverage": {
+    "resolved_calls": 11,
+    "total_recorded_calls": 12,
+    "coverage": 0.9166666666666666
+  },
+  "aggregate_evidence_coverage": {
+    "components_with_call_site_evidence": 9,
+    "predicted_components": 9,
+    "coverage": 1.0
+  },
+  "case_results": [
+    {
+      "case_id": "sample_project_calculate_total",
+      "target_function": "calculate_total",
+      "found": true,
+      "expected_count": 2,
+      "predicted_count": 2,
+      "metrics": {
+        "true_positives": 2,
+        "false_positives": 0,
+        "false_negatives": 0,
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1": 1.0
+      },
+      "resolution": {
+        "resolved_calls": 3,
+        "unresolved_calls": 0,
+        "total_recorded_calls": 3,
+        "resolution_coverage": 1.0
+      },
+      "evidence": {
+        "predicted_components": 2,
+        "components_with_call_site_evidence": 2,
+        "evidence_coverage": 1.0
+      },
+      "unresolved_call_details": [],
+      "missing_predictions": [],
+      "extra_predictions": []
+    },
+    {
+      "case_id": "multiple_direct_callers",
+      "target_function": "target",
+      "found": true,
+      "expected_count": 2,
+      "predicted_count": 2,
+      "metrics": {
+        "true_positives": 2,
+        "false_positives": 0,
+        "false_negatives": 0,
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1": 1.0
+      },
+      "resolution": {
+        "resolved_calls": 2,
+        "unresolved_calls": 0,
+        "total_recorded_calls": 2,
+        "resolution_coverage": 1.0
+      },
+      "evidence": {
+        "predicted_components": 2,
+        "components_with_call_site_evidence": 2,
+        "evidence_coverage": 1.0
+      },
+      "unresolved_call_details": [],
+      "missing_predictions": [],
+      "extra_predictions": []
+    },
+    {
+      "case_id": "long_indirect_call_chain",
+      "target_function": "target",
+      "found": true,
+      "expected_count": 3,
+      "predicted_count": 3,
+      "metrics": {
+        "true_positives": 3,
+        "false_positives": 0,
+        "false_negatives": 0,
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1": 1.0
+      },
+      "resolution": {
+        "resolved_calls": 3,
+        "unresolved_calls": 0,
+        "total_recorded_calls": 3,
+        "resolution_coverage": 1.0
+      },
+      "evidence": {
+        "predicted_components": 3,
+        "components_with_call_site_evidence": 3,
+        "evidence_coverage": 1.0
+      },
+      "unresolved_call_details": [],
+      "missing_predictions": [],
+      "extra_predictions": []
+    },
+    {
+      "case_id": "duplicate_names_explicit_import",
+      "target_function": "calculate",
+      "found": true,
+      "expected_count": 1,
+      "predicted_count": 1,
+      "metrics": {
+        "true_positives": 1,
+        "false_positives": 0,
+        "false_negatives": 0,
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1": 1.0
+      },
+      "resolution": {
+        "resolved_calls": 1,
+        "unresolved_calls": 0,
+        "total_recorded_calls": 1,
+        "resolution_coverage": 1.0
+      },
+      "evidence": {
+        "predicted_components": 1,
+        "components_with_call_site_evidence": 1,
+        "evidence_coverage": 1.0
+      },
+      "unresolved_call_details": [],
+      "missing_predictions": [],
+      "extra_predictions": []
+    },
+    {
+      "case_id": "target_has_no_callers",
+      "target_function": "lonely",
+      "found": true,
+      "expected_count": 0,
+      "predicted_count": 0,
+      "metrics": {
+        "true_positives": 0,
+        "false_positives": 0,
+        "false_negatives": 0,
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1": 1.0
+      },
+      "resolution": {
+        "resolved_calls": 0,
+        "unresolved_calls": 0,
+        "total_recorded_calls": 0,
+        "resolution_coverage": null
+      },
+      "evidence": {
+        "predicted_components": 0,
+        "components_with_call_site_evidence": 0,
+        "evidence_coverage": null
+      },
+      "unresolved_call_details": [],
+      "missing_predictions": [],
+      "extra_predictions": []
+    },
+    {
+      "case_id": "target_not_found",
+      "target_function": "not_defined",
+      "found": false,
+      "expected_count": 0,
+      "predicted_count": 0,
+      "metrics": {
+        "true_positives": 0,
+        "false_positives": 0,
+        "false_negatives": 0,
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1": 1.0
+      },
+      "resolution": {
+        "resolved_calls": 0,
+        "unresolved_calls": 0,
+        "total_recorded_calls": 0,
+        "resolution_coverage": null
+      },
+      "evidence": {
+        "predicted_components": 0,
+        "components_with_call_site_evidence": 0,
+        "evidence_coverage": null
+      },
+      "unresolved_call_details": [],
+      "missing_predictions": [],
+      "extra_predictions": []
+    },
+    {
+      "case_id": "ambiguous_duplicate_names",
+      "target_function": "calculate",
+      "found": true,
+      "expected_count": 0,
+      "predicted_count": 0,
+      "metrics": {
+        "true_positives": 0,
+        "false_positives": 0,
+        "false_negatives": 0,
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1": 1.0
+      },
+      "resolution": {
+        "resolved_calls": 0,
+        "unresolved_calls": 1,
+        "total_recorded_calls": 1,
+        "resolution_coverage": 0.0
+      },
+      "evidence": {
+        "predicted_components": 0,
+        "components_with_call_site_evidence": 0,
+        "evidence_coverage": null
+      },
+      "unresolved_call_details": [
+        {
+          "caller_file": "caller.py",
+          "caller_function": {
+            "name": "run",
+            "line": 1,
+            "class_name": null,
+            "qualified_name": "run"
+          },
+          "called_name": "calculate",
+          "receiver_name": null,
+          "call_line": 2,
+          "status": "ambiguous_or_unresolved",
+          "possible_definitions": [
+            {
+              "file": "module_a.py",
+              "line": 1,
+              "qualified_name": "calculate"
+            },
+            {
+              "file": "module_b.py",
+              "line": 1,
+              "qualified_name": "calculate"
+            }
+          ],
+          "message": "Available definitions could not be resolved confidently."
+        }
+      ],
+      "missing_predictions": [],
+      "extra_predictions": []
+    },
+    {
+      "case_id": "same_method_name_in_different_classes",
+      "target_function": "PriceCalculator.calculate",
+      "found": true,
+      "expected_count": 1,
+      "predicted_count": 1,
+      "metrics": {
+        "true_positives": 1,
+        "false_positives": 0,
+        "false_negatives": 0,
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1": 1.0
+      },
+      "resolution": {
+        "resolved_calls": 2,
+        "unresolved_calls": 0,
+        "total_recorded_calls": 2,
+        "resolution_coverage": 1.0
+      },
+      "evidence": {
+        "predicted_components": 1,
+        "components_with_call_site_evidence": 1,
+        "evidence_coverage": 1.0
+      },
+      "unresolved_call_details": [],
+      "missing_predictions": [],
+      "extra_predictions": []
+    }
+  ]
+}

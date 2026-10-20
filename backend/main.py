@@ -9,6 +9,7 @@ from dependency_analyzer import analyze_dependencies
 from codebase_qa import answer_codebase_question
 from impact_ai import generate_ai_impact_report
 from fastapi.middleware.cors import CORSMiddleware
+from agent import run_code_agent
 app = FastAPI(
     title="CodeLens API",
     description=(
@@ -571,4 +572,113 @@ async def analyze_impact_ai(
         "repository": file.filename,
         "target_function": target_function,
         "impact_report": ai_report,
+    }
+
+@app.post("/agent/analyze")
+async def agent_analyze(
+    request: str,
+    file: UploadFile = File(...),
+):
+    """Run the CodeLens agent on an uploaded Python repository ZIP."""
+
+    if not file.filename or not file.filename.lower().endswith(".zip"):
+        raise HTTPException(
+            status_code=400,
+            detail="Please upload a ZIP file.",
+        )
+
+    contents = await file.read(MAX_UPLOAD_SIZE + 1)
+
+    if len(contents) > MAX_UPLOAD_SIZE:
+        raise HTTPException(
+            status_code=413,
+            detail="ZIP file exceeds the 10 MB upload limit.",
+        )
+
+    file_sources = {}
+    total_source_size = 0
+
+    ignored_directories = {
+        ".git", ".venv", "venv", "__pycache__",
+        "node_modules", "build", "dist",
+    }
+
+    try:
+        with zipfile.ZipFile(io.BytesIO(contents)) as archive:
+            entries = [
+                info for info in archive.infolist()
+                if not info.is_dir()
+            ]
+
+            if len(entries) > MAX_FILES:
+                raise HTTPException(
+                    status_code=400,
+                    detail="ZIP contains too many files (maximum 500).",
+                )
+
+            for info in entries:
+                path = PurePosixPath(info.filename)
+
+                if (
+                    path.is_absolute()
+                    or ".." in path.parts
+                    or "\\" in info.filename
+                ):
+                    continue
+
+                if any(
+                    part.lower() in ignored_directories
+                    for part in path.parts
+                ):
+                    continue
+
+                if path.suffix.lower() != ".py":
+                    continue
+
+                if info.file_size > MAX_SOURCE_SIZE:
+                    raise HTTPException(
+                        status_code=413,
+                        detail="A Python source file exceeds the size limit.",
+                    )
+
+                total_source_size += info.file_size
+
+                if total_source_size > MAX_SOURCE_SIZE:
+                    raise HTTPException(
+                        status_code=413,
+                        detail="Total Python source exceeds the 5 MB limit.",
+                    )
+
+                source_code = archive.read(info).decode(
+                    "utf-8", errors="replace"
+                )
+                file_sources[info.filename] = source_code
+
+    except zipfile.BadZipFile:
+        raise HTTPException(
+            status_code=400,
+            detail="The uploaded file is not a valid ZIP archive.",
+        )
+
+    if not file_sources:
+        raise HTTPException(
+            status_code=400,
+            detail="No Python source files were found in the ZIP.",
+        )
+
+    try:
+        result = run_code_agent(file_sources, request)
+    except ValueError as error:
+        raise HTTPException(status_code=400, detail=str(error))
+    except Exception as error:
+        print(f"CodeLens agent error: {type(error).__name__}: {error}")
+        raise HTTPException(
+            status_code=502,
+            detail=f"Agent analysis failed: {type(error).__name__}",
+        )
+
+    return {
+        "repository": file.filename,
+        "python_files_used": len(file_sources),
+        **result,
     }

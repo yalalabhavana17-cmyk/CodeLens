@@ -1,0 +1,130 @@
+
+{
+  "dataset_name": "CodeLens Python impact evaluation",
+  "version": "1.1",
+  "cases": [
+    {
+      "case_id": "sample_project_calculate_total",
+      "target_function": "calculate_total",
+      "files": {
+        "sample_project/utils.py": "def calculate_total(price, quantity):\n    return price * quantity\n",
+        "sample_project/app.py": "from utils import calculate_total\n\nclass ShoppingCart:\n    def checkout(self, price, quantity):\n        total = calculate_total(price, quantity)\n        return total\n\ndef main():\n    cart = ShoppingCart()\n    result = cart.checkout(100, 2)\n    print(result)\n"
+      },
+      "expected_affected": [
+        {
+          "file": "sample_project/app.py",
+          "function": "checkout",
+          "definition_line": 4
+        },
+        {
+          "file": "sample_project/app.py",
+          "function": "main",
+          "definition_line": 8
+        }
+      ]
+    },
+    {
+      "case_id": "multiple_direct_callers",
+      "target_function": "target",
+      "files": {
+        "multi.py": "def target():\n    return 1\n\ndef caller_a():\n    return target()\n\ndef caller_b():\n    return target()\n"
+      },
+      "expected_affected": [
+        {
+          "file": "multi.py",
+          "function": "caller_a",
+          "definition_line": 4
+        },
+        {
+          "file": "multi.py",
+          "function": "caller_b",
+          "definition_line": 7
+        }
+      ]
+    },
+    {
+      "case_id": "long_indirect_call_chain",
+      "target_function": "target",
+      "files": {
+        "chain.py": "def target():\n    return 1\n\ndef middle():\n    return target()\n\ndef outer():\n    return middle()\n\ndef entry():\n    return outer()\n"
+      },
+      "expected_affected": [
+        {
+          "file": "chain.py",
+          "function": "middle",
+          "definition_line": 4
+        },
+        {
+          "file": "chain.py",
+          "function": "outer",
+          "definition_line": 7
+        },
+        {
+          "file": "chain.py",
+          "function": "entry",
+          "definition_line": 10
+        }
+      ]
+    },
+    {
+      "case_id": "duplicate_names_explicit_import",
+      "target_function": "calculate",
+      "files": {
+        "module_a.py": "def calculate():\n    return 1\n",
+        "module_b.py": "def calculate():\n    return 2\n",
+        "caller.py": "from module_a import calculate\n\ndef run():\n    return calculate()\n"
+      },
+      "expected_affected": [
+        {
+          "file": "caller.py",
+          "function": "run",
+          "definition_line": 3
+        }
+      ]
+    },
+    {
+      "case_id": "target_has_no_callers",
+      "target_function": "lonely",
+      "files": {
+        "isolated.py": "def lonely():\n    return 42\n"
+      },
+      "expected_affected": []
+    },
+    {
+      "case_id": "target_not_found",
+      "target_function": "not_defined",
+      "files": {
+        "misc.py": "def present():\n    return 1\n"
+      },
+      "expected_affected": []
+    },
+
+    {
+    "case_id": "ambiguous_duplicate_names",
+    "target_function": "calculate",
+    "files": {
+    "module_a.py": "def calculate():\n    return 1\n",
+    "module_b.py": "def calculate():\n    return 2\n",
+    "caller.py": "def run():\n    return calculate()\n"
+    },
+    "expected_affected": []
+    },
+
+    {
+    "case_id": "same_method_name_in_different_classes",
+    "target_function": "PriceCalculator.calculate",
+    "files": {
+        "calculator.py": "class PriceCalculator:\n    def calculate(self, price):\n        return price * 2\n\nclass TaxCalculator:\n    def calculate(self, price):\n        return price * 0.1\n\ndef calculate_total():\n    calculator = PriceCalculator()\n    return calculator.calculate(100)\n"
+    },
+    "expected_affected": [
+        {
+        "file": "calculator.py",
+        "function": "calculate_total",
+        "definition_line": 9
+        }
+    ]
+    }
+
+
+  ]
+}
