@@ -1,7 +1,6 @@
-
 {
   "dataset_name": "CodeLens Python impact evaluation",
-  "version": "1.1",
+  "version": "1.2",
   "cases": [
     {
       "case_id": "sample_project_calculate_total",
@@ -98,33 +97,182 @@
       },
       "expected_affected": []
     },
-
     {
-    "case_id": "ambiguous_duplicate_names",
-    "target_function": "calculate",
-    "files": {
-    "module_a.py": "def calculate():\n    return 1\n",
-    "module_b.py": "def calculate():\n    return 2\n",
-    "caller.py": "def run():\n    return calculate()\n"
+      "case_id": "ambiguous_duplicate_names",
+      "target_function": "calculate",
+      "files": {
+        "module_a.py": "def calculate():\n    return 1\n",
+        "module_b.py": "def calculate():\n    return 2\n",
+        "caller.py": "def run():\n    return calculate()\n"
+      },
+      "expected_affected": []
     },
-    "expected_affected": []
-    },
-
     {
-    "case_id": "same_method_name_in_different_classes",
-    "target_function": "PriceCalculator.calculate",
-    "files": {
+      "case_id": "same_method_name_in_different_classes",
+      "target_function": "PriceCalculator.calculate",
+      "files": {
         "calculator.py": "class PriceCalculator:\n    def calculate(self, price):\n        return price * 2\n\nclass TaxCalculator:\n    def calculate(self, price):\n        return price * 0.1\n\ndef calculate_total():\n    calculator = PriceCalculator()\n    return calculator.calculate(100)\n"
-    },
-    "expected_affected": [
+      },
+      "expected_affected": [
         {
-        "file": "calculator.py",
-        "function": "calculate_total",
-        "definition_line": 9
+          "file": "calculator.py",
+          "function": "calculate_total",
+          "definition_line": 9
         }
-    ]
+      ]
+    },
+    {
+      "case_id": "aliased_import_cross_file",
+      "target_function": "calculate_total",
+      "files": {
+        "pricing.py": "def calculate_total(price, quantity):\n    return price * quantity\n",
+        "checkout.py": "from pricing import calculate_total as calc_total\n\ndef checkout(price, quantity):\n    return calc_total(price, quantity)\n"
+      },
+      "expected_affected": [
+        {
+          "file": "checkout.py",
+          "function": "checkout",
+          "definition_line": 3
+        }
+      ]
+    },
+    {
+      "case_id": "module_qualified_call",
+      "target_function": "calculate",
+      "files": {
+        "calculator.py": "def calculate(value):\n    return value * 2\n",
+        "caller.py": "import calculator\n\ndef run():\n    return calculator.calculate(5)\n"
+      },
+      "expected_affected": [
+        {
+          "file": "caller.py",
+          "function": "run",
+          "definition_line": 3
+        }
+      ]
+    },
+    {
+      "case_id": "cross_file_indirect_chain",
+      "target_function": "normalize",
+      "files": {
+        "core.py": "def normalize(value):\n    return value.strip().lower()\n",
+        "service.py": "from core import normalize\n\ndef process(value):\n    return normalize(value)\n",
+        "app.py": "from service import process\n\ndef main():\n    return process(' HELLO ')\n"
+      },
+      "expected_affected": [
+        {
+          "file": "service.py",
+          "function": "process",
+          "definition_line": 3
+        },
+        {
+          "file": "app.py",
+          "function": "main",
+          "definition_line": 3
+        }
+      ]
+    },
+    {
+      "case_id": "nested_function_direct_caller",
+      "target_function": "target",
+      "files": {
+        "nested.py": "def target():\n    return 10\n\ndef outer():\n    def inner():\n        return target()\n    return inner()\n"
+      },
+      "expected_affected": [
+        {
+          "file": "nested.py",
+          "function": "inner",
+          "definition_line": 5
+        },
+        {
+          "file": "nested.py",
+          "function": "outer",
+          "definition_line": 4
+        }
+      ]
+    },
+    {
+      "case_id": "inherited_method_call",
+      "target_function": "Base.calculate",
+      "files": {
+        "inheritance.py": "class Base:\n    def calculate(self, value):\n        return value * 2\n\nclass Child(Base):\n    pass\n\ndef run_base():\n    return Base().calculate(3)\n\ndef run_child():\n    return Child().calculate(3)\n"
+      },
+      "expected_affected": [
+        {
+          "file": "inheritance.py",
+          "function": "run_base",
+          "definition_line": 8
+        },
+        {
+          "file": "inheritance.py",
+          "function": "run_child",
+          "definition_line": 11
+        }
+      ]
+    },
+    {
+      "case_id": "override_does_not_resolve_to_base_method",
+      "target_function": "Base.calculate",
+      "files": {
+        "override.py": "class Base:\n    def calculate(self):\n        return 1\n\nclass Child(Base):\n    def calculate(self):\n        return 2\n\ndef run_base():\n    return Base().calculate()\n\ndef run_child():\n    return Child().calculate()\n"
+      },
+      "expected_affected": [
+        {
+          "file": "override.py",
+          "function": "run_base",
+          "definition_line": 9
+        }
+      ]
+    },
+    {
+      "case_id": "function_passed_as_callback_dynamic_impact",
+      "target_function": "process",
+      "files": {
+        "callbacks.py": "def process(value):\n    return value + 1\n\ndef execute(callback, value):\n    return callback(value)\n\ndef main():\n    return execute(process, 5)\n"
+      },
+      "expected_affected": [
+        {
+          "file": "callbacks.py",
+          "function": "execute",
+          "definition_line": 4
+        },
+        {
+          "file": "callbacks.py",
+          "function": "main",
+          "definition_line": 7
+        }
+      ]
+    },
+    {
+      "case_id": "unresolved_external_api_does_not_create_project_impact",
+      "target_function": "transform",
+      "files": {
+        "external_api.py": "def transform(value):\n    return value.strip()\n\ndef run(value):\n    cleaned = transform(value)\n    return requests.get('https://example.invalid', params={'q': cleaned})\n"
+      },
+      "expected_affected": [
+        {
+          "file": "external_api.py",
+          "function": "run",
+          "definition_line": 4
+        }
+      ]
+    },
+    {
+      "case_id": "unresolved_name_not_mistaken_for_target",
+      "target_function": "calculate",
+      "files": {
+        "maths.py": "def calculate(value):\n    return value * 2\n\ndef unrelated():\n    return missing_helper()\n"
+      },
+      "expected_affected": []
+    },
+    {
+      "case_id": "dynamic_getattr_call",
+      "target_function": "calculate",
+      "files": {
+        "dynamic.py": "class Calculator:\n    def calculate(self, value):\n        return value * 2\n\ndef run(obj, method_name, value):\n    operation = getattr(obj, method_name)\n    return operation(value)\n"
+      },
+      "expected_affected": [],
+      "notes": "Intentionally conservative call-graph ground truth: method_name is arbitrary, so the target cannot be attributed to run without additional runtime/type evidence."
     }
-
-
   ]
 }

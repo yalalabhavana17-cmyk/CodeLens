@@ -1,17 +1,20 @@
-
 import ast
 from pathlib import PurePosixPath
 
+import builtins
 
 def analyze_dependencies(file_sources):
-    """Extract definitions, imports, and function-call relationships."""
+    """Extract definitions, imports, resolved calls, and unresolved calls."""
 
     parsed_files = {}
     definitions = {}
     imports_by_file = {}
     calls_by_file = {}
+    receiver_classes = {}
 
-    # Parse files and record definitions with their line ranges.
+    # ---------------------------------------------------------
+    # 1. Parse files and collect qualified definitions.
+    # ---------------------------------------------------------
     for file_path, source_code in file_sources.items():
         try:
             tree = ast.parse(source_code)
@@ -20,47 +23,148 @@ def analyze_dependencies(file_sources):
 
         parsed_files[file_path] = tree
 
-        for node in ast.walk(tree):
-            if isinstance(
-                node,
-                (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef),
-            ):
-                definition_type = (
-                    "class"
-                    if isinstance(node, ast.ClassDef)
-                    else "function"
+        class DefinitionVisitor(ast.NodeVisitor):
+            def __init__(self):
+                self.class_stack = []
+                self.function_stack = []
+
+            def visit_ClassDef(self, node):
+                qualified_name = ".".join(
+                    self.class_stack
+                    + self.function_stack
+                    + [node.name]
                 )
 
                 definitions.setdefault(node.name, []).append({
+                    "name": node.name,
                     "file": file_path,
                     "line": node.lineno,
                     "end_line": node.end_lineno,
-                    "type": definition_type,
+                    "type": "class",
+                    "class_name": (
+                        ".".join(self.class_stack)
+                        if self.class_stack else None
+                    ),
+                    "qualified_name": qualified_name,
                 })
 
-    # Collect imports and calls with their enclosing function.
+                self.class_stack.append(node.name)
+                self.generic_visit(node)
+                self.class_stack.pop()
+
+            def visit_FunctionDef(self, node):
+                self.visit_function(node)
+
+            def visit_AsyncFunctionDef(self, node):
+                self.visit_function(node)
+
+            def visit_function(self, node):
+                class_name = (
+                    ".".join(self.class_stack)
+                    if self.class_stack else None
+                )
+
+                qualified_name = ".".join(
+                    self.class_stack
+                    + self.function_stack
+                    + [node.name]
+                )
+
+                definitions.setdefault(node.name, []).append({
+                    "name": node.name,
+                    "file": file_path,
+                    "line": node.lineno,
+                    "end_line": node.end_lineno,
+                    "type": "function",
+                    "class_name": class_name,
+                    "qualified_name": qualified_name,
+                })
+
+                self.function_stack.append(node.name)
+                self.generic_visit(node)
+                self.function_stack.pop()
+
+        DefinitionVisitor().visit(tree)
+
+    # ---------------------------------------------------------
+    # 2. Resolve repository module paths.
+    # ---------------------------------------------------------
+    def matching_module_files(module):
+        if not module:
+            return []
+
+        module_path = str(
+            PurePosixPath(module.replace(".", "/"))
+        )
+
+        return [
+            candidate
+            for candidate in parsed_files
+            if (
+                str(PurePosixPath(candidate))
+                == module_path + ".py"
+                or str(PurePosixPath(candidate)).endswith(
+                    "/" + module_path + ".py"
+                )
+            )
+        ]
+
+    # ---------------------------------------------------------
+    # 3. Collect imports and calls, preserving nested context.
+    # ---------------------------------------------------------
     for file_path, tree in parsed_files.items():
         imports = []
         calls = []
 
-        def visit(node, enclosing_function=None):
-            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
-                current_function = {
+        class CallVisitor(ast.NodeVisitor):
+            def __init__(self):
+                self.class_stack = []
+                self.function_stack = []
+
+            def visit_ClassDef(self, node):
+                self.class_stack.append(node.name)
+                self.generic_visit(node)
+                self.class_stack.pop()
+
+            def visit_FunctionDef(self, node):
+                self.visit_function(node)
+
+            def visit_AsyncFunctionDef(self, node):
+                self.visit_function(node)
+
+            def visit_function(self, node):
+                class_name = (
+                    ".".join(self.class_stack)
+                    if self.class_stack else None
+                )
+
+                qualified_name = ".".join(
+                    self.class_stack
+                    + self.function_stack
+                    + [node.name]
+                )
+
+                info = {
                     "name": node.name,
                     "line": node.lineno,
+                    "class_name": class_name,
+                    "qualified_name": qualified_name,
                 }
-            else:
-                current_function = enclosing_function
 
-            if isinstance(node, ast.Import):
+                self.function_stack.append(node.name)
+                self.generic_visit(node)
+                self.function_stack.pop()
+
+            def visit_Import(self, node):
                 for alias in node.names:
                     imports.append({
                         "module": alias.name,
+                        "asname": alias.asname,
                         "line": node.lineno,
+                        "type": "module",
                     })
 
-            
-            elif isinstance(node, ast.ImportFrom):
+            def visit_ImportFrom(self, node):
                 imports.append({
                     "module": node.module or "",
                     "names": [alias.name for alias in node.names],
@@ -72,139 +176,419 @@ def analyze_dependencies(file_sources):
                         for alias in node.names
                     ],
                     "line": node.lineno,
+                    "type": "from",
                 })
 
+            def visit_Call(self, node):
+                call_name = None
+                receiver_name = None
 
-            elif isinstance(node, ast.Call):
                 if isinstance(node.func, ast.Name):
                     call_name = node.func.id
+
                 elif isinstance(node.func, ast.Attribute):
                     call_name = node.func.attr
-                else:
-                    call_name = None
+
+                    if isinstance(node.func.value, ast.Name):
+                        receiver_name = node.func.value.id
 
                 if call_name:
+                    caller = (
+                        dict(self.function_stack_info[-1])
+                        if False else None
+                    )
+
+                    # The visitor tracks names separately so nested
+                    # function calls retain their enclosing scope.
+                    if self.function_stack:
+                        caller_name = self.function_stack[-1]
+                        caller = {
+                            "name": caller_name,
+                            "line": self.function_lines[-1],
+                            "class_name": (
+                                ".".join(self.class_stack)
+                                if self.class_stack else None
+                            ),
+                            "qualified_name": ".".join(
+                                self.class_stack + self.function_stack
+                            ),
+                        }
+
                     calls.append({
                         "name": call_name,
+                        "receiver_name": receiver_name,
+                        "caller_function": caller,
                         "line": node.lineno,
-                        "caller_function": current_function,
                     })
 
-            for child in ast.iter_child_nodes(node):
-                visit(child, current_function)
+                self.generic_visit(node)
 
-        visit(tree)
+            def __init__(self):
+                self.class_stack = []
+                self.function_stack = []
+                self.function_lines = []
+                self.function_stack_info = []
+
+            def visit_function(self, node):
+                self.function_stack.append(node.name)
+                self.function_lines.append(node.lineno)
+                self.function_stack_info.append({
+                    "name": node.name,
+                    "line": node.lineno,
+                })
+
+                self.generic_visit(node)
+
+                self.function_stack_info.pop()
+                self.function_lines.pop()
+                self.function_stack.pop()
+
+        visitor = CallVisitor()
+        visitor.visit(tree)
 
         imports_by_file[file_path] = imports
         calls_by_file[file_path] = calls
 
-    # Resolve calls to definitions by name.
-    
-    # Resolve calls using explicit imports, local definitions,
-    # and unique definitions elsewhere.
-    resolved_calls = []
+    # ---------------------------------------------------------
+    # 4. Infer simple receiver types from assignments/annotations.
+    # ---------------------------------------------------------
+    for file_path, tree in parsed_files.items():
 
-    for file_path, calls in calls_by_file.items():
-        for call in calls:
-            call_name = call["name"]
-            candidates = definitions.get(call_name, [])
+        class LocalTypeVisitor(ast.NodeVisitor):
+            def __init__(self):
+                self.class_stack = []
+                self.function_stack = []
+                self.function_lines = []
 
-            
-            # First, find definitions explicitly imported into this file.
-            imported_candidates = []
+            def visit_ClassDef(self, node):
+                self.class_stack.append(node.name)
+                self.generic_visit(node)
+                self.class_stack.pop()
 
-            for imported in imports_by_file.get(file_path, []):
-                module = imported["module"]
-                module_path = str(
-                    PurePosixPath(module.replace(".", "/"))
+            def visit_FunctionDef(self, node):
+                self.visit_function(node)
+
+            def visit_AsyncFunctionDef(self, node):
+                self.visit_function(node)
+
+            def visit_function(self, node):
+                self.class_stack_context = ".".join(self.class_stack)
+                self.function_stack.append(node.name)
+                self.function_lines.append(node.lineno)
+
+                self.generic_visit(node)
+
+                self.function_lines.pop()
+                self.function_stack.pop()
+
+            def scope_key(self):
+                return (
+                    file_path,
+                    self.function_lines[-1],
+                    ".".join(
+                        self.class_stack + self.function_stack
+                    ),
                 )
 
-                for alias in imported.get("aliases", []):
-                    original_name = alias["name"]
-                    local_name = alias["asname"] or original_name
+            def visit_Assign(self, node):
+                if (
+                    self.function_stack
+                    and isinstance(node.value, ast.Call)
+                    and isinstance(node.value.func, ast.Name)
+                ):
+                    class_name = node.value.func.id
+                    key = self.scope_key()
 
-                    if call_name != local_name:
+                    for target in node.targets:
+                        if isinstance(target, ast.Name):
+                            receiver_classes.setdefault(
+                                key, {}
+                            )[target.id] = class_name
+
+                self.generic_visit(node)
+
+            def visit_AnnAssign(self, node):
+                if (
+                    self.function_stack
+                    and isinstance(node.target, ast.Name)
+                    and isinstance(node.annotation, ast.Name)
+                ):
+                    receiver_classes.setdefault(
+                        self.scope_key(), {}
+                    )[node.target.id] = node.annotation.id
+
+                self.generic_visit(node)
+
+        LocalTypeVisitor().visit(tree)
+
+    # ---------------------------------------------------------
+    # 5. Resolve calls conservatively.
+    # ---------------------------------------------------------
+    resolved_calls = []
+    unresolved_calls = []
+
+    class_definitions = [
+        definition
+        for entries in definitions.values()
+        for definition in entries
+        if definition["type"] == "class"
+    ]
+
+    for file_path, calls in calls_by_file.items():
+        imports = imports_by_file.get(file_path, [])
+
+        for call in calls:
+            call_name = call["name"]
+            receiver_name = call["receiver_name"]
+            caller = call["caller_function"]
+
+            candidates = definitions.get(call_name, [])
+            selected = []
+            resolution_reason = None
+
+            # A. Module aliases: import calculator as calc;
+            #    calc.calculate()
+            if receiver_name:
+                for imported in imports:
+                    if imported["type"] != "module":
                         continue
 
-                    for candidate_file in file_sources:
-                        candidate_path = str(
-                            PurePosixPath(candidate_file)
+                    local_name = (
+                        imported["asname"]
+                        or imported["module"].split(".")[0]
+                    )
+
+                    if receiver_name == local_name:
+                        module_files = matching_module_files(
+                            imported["module"]
                         )
 
-                        module_matches = (
-                            candidate_path == module_path + ".py"
-                            or candidate_path.endswith(
-                                "/" + module_path + ".py"
+                        selected = [
+                            item for item in candidates
+                            if item["file"] in module_files
+                        ]
+
+                        if selected:
+                            resolution_reason = "module_import"
+                            break
+
+            # B. from calculator import calculate
+            if not receiver_name:
+                for imported in imports:
+                    if imported["type"] != "from":
+                        continue
+
+                    module_files = matching_module_files(
+                        imported["module"]
+                    )
+
+                    for alias in imported["aliases"]:
+                        local_name = (
+                            alias["asname"] or alias["name"]
+                        )
+
+                        if local_name == call_name:
+                            selected.extend(
+                                item
+                                for item in definitions.get(
+                                    alias["name"], []
+                                )
+                                if item["file"] in module_files
                             )
+
+                if selected:
+                    resolution_reason = "from_import"
+
+            # C. Resolve self.method(), cls.method(), object.method(),
+            #    and ClassName.method() where sufficient evidence exists.
+            if not selected and receiver_name:
+                receiver_class = None
+
+                if (
+                    receiver_name in {"self", "cls"}
+                    and caller
+                ):
+                    receiver_class = caller.get("class_name")
+
+                elif caller:
+                    key = (
+                        file_path,
+                        caller["line"],
+                        caller["qualified_name"],
+                    )
+                    receiver_class = receiver_classes.get(
+                        key, {}
+                    ).get(receiver_name)
+
+                # A class name used directly as the receiver.
+                if not receiver_class:
+                    class_matches = [
+                        item for item in class_definitions
+                        if (
+                            item["name"] == receiver_name
+                            or item["qualified_name"] == receiver_name
+                        )
+                    ]
+
+                    if len(class_matches) == 1:
+                        receiver_class = (
+                            class_matches[0]["qualified_name"]
                         )
 
-                        if module_matches:
-                            for definition in definitions.get(
-                                original_name, []
-                            ):
-                                if definition["file"] == candidate_file:
-                                    imported_candidates.append(definition)
+                if receiver_class:
+                    selected = [
+                        item for item in candidates
+                        if (
+                            item.get("class_name") == receiver_class
+                            or item.get("class_name")
+                            == receiver_class.split(".")[-1]
+                        )
+                    ]
 
+                    if selected:
+                        resolution_reason = "class_or_receiver"
 
-            # Prefer an explicitly imported definition.
-            if imported_candidates:
-                selected_definitions = imported_candidates
+            # D. Resolve lexically nested functions.
+            if not selected and not receiver_name and caller:
+                caller_scope = caller["qualified_name"]
+                scope_parts = caller_scope.split(".")
 
-            else:
-                # Otherwise, prefer definitions in the calling file.
-                same_file_candidates = [
-                    definition
-                    for definition in candidates
-                    if definition["file"] == file_path
+                lexical_matches = []
+
+                for candidate in candidates:
+                    candidate_scope = candidate["qualified_name"]
+
+                    # Match enclosing scopes from nearest to farthest.
+                    for end in range(
+                        len(scope_parts), 0, -1
+                    ):
+                        prefix = ".".join(scope_parts[:end])
+
+                        if candidate_scope == (
+                            prefix + "." + call_name
+                        ):
+                            lexical_matches.append(candidate)
+                            break
+
+                    # Recursive call.
+                    if candidate_scope == caller_scope:
+                        lexical_matches.append(candidate)
+
+                # Remove duplicate definitions.
+                unique_matches = {
+                    (item["file"], item["line"]): item
+                    for item in lexical_matches
+                }
+
+                if unique_matches:
+                    selected = list(unique_matches.values())
+                    resolution_reason = "lexical_scope"
+
+            # E. Same-file module-level function.
+            if not selected and not receiver_name:
+                same_file = [
+                    item for item in candidates
+                    if (
+                        item["file"] == file_path
+                        and item.get("class_name") is None
+                        and item["qualified_name"] == item["name"]
+                    )
                 ]
 
-                if same_file_candidates:
-                    selected_definitions = same_file_candidates
+                if same_file:
+                    selected = same_file
+                    resolution_reason = "same_file"
 
-                elif len(candidates) == 1:
-                    selected_definitions = candidates
+            # F. A unique top-level definition elsewhere.
+            if not selected and not receiver_name:
+                top_level = [
+                    item for item in candidates
+                    if (
+                        item.get("class_name") is None
+                        and item["qualified_name"] == item["name"]
+                    )
+                ]
 
+                if len(top_level) == 1:
+                    selected = top_level
+                    resolution_reason = "unique_top_level"
+
+            # G. Record resolved edges or explicitly unresolved calls.
+            if selected:
+                for definition in selected:
+                    resolved_calls.append({
+                        "caller_file": file_path,
+                        "caller_function": caller,
+                        "called_name": call_name,
+                        "receiver_name": receiver_name,
+                        "call_line": call["line"],
+                        "definition_file": definition["file"],
+                        "definition_line": definition["line"],
+                        "definition_type": definition["type"],
+                        "definition_class": definition.get("class_name"),
+                        "definition_qualified_name":
+                            definition["qualified_name"],
+                        "resolution_reason": resolution_reason,
+                    })
+            else:
+                possible = [
+                    {
+                        "file": item["file"],
+                        "line": item["line"],
+                        "qualified_name": item["qualified_name"],
+                    }
+                    for item in candidates
+                ]
+
+                # Built-ins such as print() are not repository dependencies.
+                # Skip them only when no project definition matches the name.
+                if (
+                    receiver_name is None
+                    and call_name in dir(builtins)
+                    and not candidates
+                ):
+                    continue
+
+                if candidates:
+                    status = "ambiguous_or_unresolved"
+                    message = (
+                        "Available definitions could not be "
+                        "resolved confidently."
+                    )
                 else:
-                    # Do not guess between ambiguous definitions.
-                    selected_definitions = []
+                    status = "no_matching_definition"
+                    message = "No matching project definition was found."
 
-            for definition in selected_definitions:
-                resolved_calls.append({
+                unresolved_calls.append({
                     "caller_file": file_path,
-                    "caller_function": call["caller_function"],
+                    "caller_function": caller,
                     "called_name": call_name,
+                    "receiver_name": receiver_name,
                     "call_line": call["line"],
-                    "definition_file": definition["file"],
-                    "definition_line": definition["line"],
-                    "definition_type": definition["type"],
+                    "status": status,
+                    "possible_definitions": possible,
+                    "message": message,
                 })
 
-
-    # Resolve straightforward module imports.
+    # ---------------------------------------------------------
+    # 6. Record module import dependencies.
+    # ---------------------------------------------------------
     import_dependencies = []
 
     for file_path, imports in imports_by_file.items():
         for imported in imports:
-            module = imported["module"]
-            module_path = str(
-                PurePosixPath(module.replace(".", "/"))
-            )
-
-            for candidate in file_sources:
-                candidate_path = str(PurePosixPath(candidate))
-
-                if (
-                    candidate_path == module_path + ".py"
-                    or candidate_path.endswith("/" + module_path + ".py")
-                ):
-                    import_dependencies.append({
-                        "source_file": file_path,
-                        "depends_on": candidate,
-                        "import_line": imported["line"],
-                    })
+            for candidate in matching_module_files(
+                imported["module"]
+            ):
+                import_dependencies.append({
+                    "source_file": file_path,
+                    "depends_on": candidate,
+                    "import_line": imported["line"],
+                })
 
     return {
         "definitions": definitions,
         "import_dependencies": import_dependencies,
         "function_calls": resolved_calls,
+        "unresolved_calls": unresolved_calls,
     }

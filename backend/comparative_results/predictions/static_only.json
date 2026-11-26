@@ -1,0 +1,352 @@
+{
+  "cases": [
+    {
+      "case_id": "sample_project_calculate_total",
+      "target_function": "calculate_total",
+      "predictions": [
+        {
+          "file": "sample_project/app.py",
+          "function": "checkout",
+          "definition_line": 4,
+          "call_line": 5,
+          "reason": "ShoppingCart.checkout calls calculate_total.",
+          "evidence": true
+        },
+        {
+          "file": "sample_project/app.py",
+          "function": "main",
+          "definition_line": 8,
+          "call_line": 10,
+          "reason": "main calls ShoppingCart.checkout.",
+          "evidence": true
+        }
+      ],
+      "unresolved_calls": []
+    },
+    {
+      "case_id": "multiple_direct_callers",
+      "target_function": "target",
+      "predictions": [
+        {
+          "file": "multi.py",
+          "function": "caller_a",
+          "definition_line": 4,
+          "call_line": 5,
+          "reason": "caller_a calls target.",
+          "evidence": true
+        },
+        {
+          "file": "multi.py",
+          "function": "caller_b",
+          "definition_line": 7,
+          "call_line": 8,
+          "reason": "caller_b calls target.",
+          "evidence": true
+        }
+      ],
+      "unresolved_calls": []
+    },
+    {
+      "case_id": "long_indirect_call_chain",
+      "target_function": "target",
+      "predictions": [
+        {
+          "file": "chain.py",
+          "function": "middle",
+          "definition_line": 4,
+          "call_line": 5,
+          "reason": "middle calls target.",
+          "evidence": true
+        },
+        {
+          "file": "chain.py",
+          "function": "outer",
+          "definition_line": 7,
+          "call_line": 8,
+          "reason": "outer calls middle.",
+          "evidence": true
+        },
+        {
+          "file": "chain.py",
+          "function": "entry",
+          "definition_line": 10,
+          "call_line": 11,
+          "reason": "entry calls outer.",
+          "evidence": true
+        }
+      ],
+      "unresolved_calls": []
+    },
+    {
+      "case_id": "duplicate_names_explicit_import",
+      "target_function": "calculate",
+      "predictions": [
+        {
+          "file": "caller.py",
+          "function": "run",
+          "definition_line": 3,
+          "call_line": 4,
+          "reason": "run calls calculate.",
+          "evidence": true
+        }
+      ],
+      "unresolved_calls": []
+    },
+    {
+      "case_id": "target_has_no_callers",
+      "target_function": "lonely",
+      "predictions": [],
+      "unresolved_calls": []
+    },
+    {
+      "case_id": "target_not_found",
+      "target_function": "not_defined",
+      "predictions": [],
+      "unresolved_calls": []
+    },
+    {
+      "case_id": "ambiguous_duplicate_names",
+      "target_function": "calculate",
+      "predictions": [],
+      "unresolved_calls": [
+        {
+          "caller_file": "caller.py",
+          "caller_function": {
+            "name": "run",
+            "line": 1,
+            "class_name": null,
+            "qualified_name": "run"
+          },
+          "called_name": "calculate",
+          "receiver_name": null,
+          "call_line": 2,
+          "status": "ambiguous_or_unresolved",
+          "possible_definitions": [
+            {
+              "file": "module_a.py",
+              "line": 1,
+              "qualified_name": "calculate"
+            },
+            {
+              "file": "module_b.py",
+              "line": 1,
+              "qualified_name": "calculate"
+            }
+          ],
+          "message": "Available definitions could not be resolved confidently."
+        }
+      ]
+    },
+    {
+      "case_id": "same_method_name_in_different_classes",
+      "target_function": "PriceCalculator.calculate",
+      "predictions": [
+        {
+          "file": "calculator.py",
+          "function": "calculate_total",
+          "definition_line": 9,
+          "call_line": 11,
+          "reason": "calculate_total calls PriceCalculator.calculate.",
+          "evidence": true
+        }
+      ],
+      "unresolved_calls": []
+    },
+    {
+      "case_id": "aliased_import_cross_file",
+      "target_function": "calculate_total",
+      "predictions": [
+        {
+          "file": "checkout.py",
+          "function": "checkout",
+          "definition_line": 3,
+          "call_line": 4,
+          "reason": "checkout calls calculate_total.",
+          "evidence": true
+        }
+      ],
+      "unresolved_calls": []
+    },
+    {
+      "case_id": "module_qualified_call",
+      "target_function": "calculate",
+      "predictions": [
+        {
+          "file": "caller.py",
+          "function": "run",
+          "definition_line": 3,
+          "call_line": 4,
+          "reason": "run calls calculate.",
+          "evidence": true
+        }
+      ],
+      "unresolved_calls": []
+    },
+    {
+      "case_id": "cross_file_indirect_chain",
+      "target_function": "normalize",
+      "predictions": [
+        {
+          "file": "service.py",
+          "function": "process",
+          "definition_line": 3,
+          "call_line": 4,
+          "reason": "process calls normalize.",
+          "evidence": true
+        },
+        {
+          "file": "app.py",
+          "function": "main",
+          "definition_line": 3,
+          "call_line": 4,
+          "reason": "main calls process.",
+          "evidence": true
+        }
+      ],
+      "unresolved_calls": []
+    },
+    {
+      "case_id": "nested_function_direct_caller",
+      "target_function": "target",
+      "predictions": [
+        {
+          "file": "nested.py",
+          "function": "inner",
+          "definition_line": 5,
+          "call_line": 6,
+          "reason": "outer.inner calls target.",
+          "evidence": true
+        },
+        {
+          "file": "nested.py",
+          "function": "outer",
+          "definition_line": 4,
+          "call_line": 7,
+          "reason": "outer calls outer.inner.",
+          "evidence": true
+        }
+      ],
+      "unresolved_calls": []
+    },
+    {
+      "case_id": "inherited_method_call",
+      "target_function": "Base.calculate",
+      "predictions": [
+        {
+          "file": "inheritance.py",
+          "function": "run_base",
+          "definition_line": 8,
+          "call_line": 9,
+          "reason": "run_base calls Base.calculate.",
+          "evidence": true
+        },
+        {
+          "file": "inheritance.py",
+          "function": "run_child",
+          "definition_line": 11,
+          "call_line": 12,
+          "reason": "run_child calls Base.calculate.",
+          "evidence": true
+        }
+      ],
+      "unresolved_calls": []
+    },
+    {
+      "case_id": "override_does_not_resolve_to_base_method",
+      "target_function": "Base.calculate",
+      "predictions": [
+        {
+          "file": "override.py",
+          "function": "run_base",
+          "definition_line": 9,
+          "call_line": 10,
+          "reason": "run_base calls Base.calculate.",
+          "evidence": true
+        }
+      ],
+      "unresolved_calls": []
+    },
+    {
+      "case_id": "function_passed_as_callback_dynamic_impact",
+      "target_function": "process",
+      "predictions": [
+        {
+          "file": "callbacks.py",
+          "function": "execute",
+          "definition_line": 4,
+          "call_line": 5,
+          "reason": "execute calls process.",
+          "evidence": true
+        },
+        {
+          "file": "callbacks.py",
+          "function": "main",
+          "definition_line": 7,
+          "call_line": 8,
+          "reason": "main calls execute.",
+          "evidence": true
+        }
+      ],
+      "unresolved_calls": []
+    },
+    {
+      "case_id": "unresolved_external_api_does_not_create_project_impact",
+      "target_function": "transform",
+      "predictions": [
+        {
+          "file": "external_api.py",
+          "function": "run",
+          "definition_line": 4,
+          "call_line": 5,
+          "reason": "run calls transform.",
+          "evidence": true
+        }
+      ],
+      "unresolved_calls": []
+    },
+    {
+      "case_id": "unresolved_name_not_mistaken_for_target",
+      "target_function": "calculate",
+      "predictions": [],
+      "unresolved_calls": [
+        {
+          "caller_file": "maths.py",
+          "caller_function": {
+            "name": "unrelated",
+            "line": 4,
+            "class_name": null,
+            "qualified_name": "unrelated"
+          },
+          "called_name": "missing_helper",
+          "receiver_name": null,
+          "call_line": 5,
+          "status": "no_matching_definition",
+          "possible_definitions": [],
+          "message": "No matching project definition was found."
+        }
+      ]
+    },
+    {
+      "case_id": "dynamic_getattr_call",
+      "target_function": "calculate",
+      "predictions": [],
+      "unresolved_calls": [
+        {
+          "caller_file": "dynamic.py",
+          "caller_function": {
+            "name": "run",
+            "line": 5,
+            "class_name": null,
+            "qualified_name": "run"
+          },
+          "called_name": "operation",
+          "receiver_name": null,
+          "call_line": 7,
+          "status": "no_matching_definition",
+          "possible_definitions": [],
+          "message": "No matching project definition was found."
+        }
+      ]
+    }
+  ]
+}

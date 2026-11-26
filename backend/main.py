@@ -10,6 +10,9 @@ from codebase_qa import answer_codebase_question
 from impact_ai import generate_ai_impact_report
 from fastapi.middleware.cors import CORSMiddleware
 from agent import run_code_agent
+import logging
+
+logger = logging.getLogger(__name__)
 app = FastAPI(
     title="CodeLens API",
     description=(
@@ -671,11 +674,11 @@ async def agent_analyze(
     except ValueError as error:
         raise HTTPException(status_code=400, detail=str(error))
     except Exception as error:
-        print(f"CodeLens agent error: {type(error).__name__}: {error}")
+        logger.exception("CodeLens agent request failed")
         raise HTTPException(
             status_code=502,
-            detail=f"Agent analysis failed: {type(error).__name__}",
-        )
+            detail=f"Agent analysis failed: {type(error).__name__}: {error}",
+        ) from error
 
     return {
         "repository": file.filename,

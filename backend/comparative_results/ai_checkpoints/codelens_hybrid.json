@@ -1,0 +1,102 @@
+{
+  "approach": "codelens_hybrid",
+  "model": "gemini-flash-latest",
+  "cases": [
+    {
+      "case_id": "sample_project_calculate_total",
+      "status": "success",
+      "predictions": [
+        {
+          "file": "sample_project/app.py",
+          "function": "checkout",
+          "definition_line": 4,
+          "reason": "checkout directly calls calculate_total.",
+          "evidence": "def checkout(self, price, quantity):\n        total = calculate_total(price, quantity)\n        return total"
+        }
+      ]
+    },
+    {
+      "case_id": "multiple_direct_callers",
+      "status": "success",
+      "predictions": [
+        {
+          "file": "multi.py",
+          "function": "caller_a",
+          "definition_line": 4,
+          "reason": "caller_a directly calls target.",
+          "evidence": "def caller_a():\n    return target()"
+        },
+        {
+          "file": "multi.py",
+          "function": "caller_b",
+          "definition_line": 7,
+          "reason": "caller_b directly calls target.",
+          "evidence": "def caller_b():\n    return target()"
+        }
+      ]
+    },
+    {
+      "case_id": "long_indirect_call_chain",
+      "status": "success",
+      "predictions": [
+        {
+          "file": "chain.py",
+          "function": "middle",
+          "definition_line": 4,
+          "reason": "Directly calls target.",
+          "evidence": "def middle():\n    return target()"
+        },
+        {
+          "file": "chain.py",
+          "function": "outer",
+          "definition_line": 7,
+          "reason": "Indirect caller that calls middle.",
+          "evidence": "outer calls middle."
+        },
+        {
+          "file": "chain.py",
+          "function": "entry",
+          "definition_line": 10,
+          "reason": "Indirect caller that calls outer.",
+          "evidence": "entry calls outer."
+        }
+      ]
+    },
+    {
+      "case_id": "duplicate_names_explicit_import",
+      "status": "success",
+      "predictions": [
+        {
+          "file": "caller.py",
+          "function": "run",
+          "definition_line": 3,
+          "reason": "run calls calculate.",
+          "evidence": "def run():\n    return calculate()"
+        }
+      ]
+    },
+    {
+      "case_id": "target_has_no_callers",
+      "status": "success",
+      "predictions": []
+    },
+    {
+      "case_id": "target_not_found",
+      "status": "success",
+      "predictions": []
+    },
+    {
+      "case_id": "ambiguous_duplicate_names",
+      "status": "success",
+      "predictions": [
+        {
+          "file": "caller.py",
+          "function": "run",
+          "definition_line": 1,
+          "reason": "Directly calls calculate() inside its body.",
+          "evidence": "def run():\n    return calculate()"
+        }
+      ]
+    }
+  ]
+}

@@ -11,6 +11,7 @@ def analyze_dependencies(file_sources):
     imports_by_file = {}
     calls_by_file = {}
     receiver_classes = {}
+    class_bases = {}
 
     # ---------------------------------------------------------
     # 1. Parse files and collect qualified definitions.
@@ -34,6 +35,13 @@ def analyze_dependencies(file_sources):
                     + self.function_stack
                     + [node.name]
                 )
+
+                class_bases[qualified_name] = [
+                    base.id if isinstance(base, ast.Name)
+                    else base.attr if isinstance(base, ast.Attribute)
+                    else None
+                    for base in node.bases
+                ]
 
                 definitions.setdefault(node.name, []).append({
                     "name": node.name,
@@ -78,6 +86,10 @@ def analyze_dependencies(file_sources):
                     "type": "function",
                     "class_name": class_name,
                     "qualified_name": qualified_name,
+                    "parameters": [
+                        arg.arg for arg in node.args.args
+                        if arg.arg not in {"self", "cls"}
+                    ],
                 })
 
                 self.function_stack.append(node.name)
@@ -191,6 +203,17 @@ def analyze_dependencies(file_sources):
 
                     if isinstance(node.func.value, ast.Name):
                         receiver_name = node.func.value.id
+                    elif isinstance(node.func.value, ast.Call):
+                        if isinstance(node.func.value.func, ast.Name):
+                            # Example: Base().calculate() or Child().calculate().
+                            receiver_name = node.func.value.func.id
+                        else:
+                            # Preserve the fact that this is an attribute call
+                            # on an expression (e.g. value.strip().lower()).
+                            receiver_name = "<expression>"
+                    else:
+                        # Attribute receiver is more complex than a simple name.
+                        receiver_name = "<expression>"
 
                 if call_name:
                     caller = (
@@ -219,6 +242,10 @@ def analyze_dependencies(file_sources):
                         "receiver_name": receiver_name,
                         "caller_function": caller,
                         "line": node.lineno,
+                        "argument_names": [
+                            arg.id if isinstance(arg, ast.Name) else None
+                            for arg in node.args
+                        ],
                     })
 
                 self.generic_visit(node)
@@ -326,6 +353,16 @@ def analyze_dependencies(file_sources):
     # ---------------------------------------------------------
     resolved_calls = []
     unresolved_calls = []
+    common_external_methods = {
+        "lower", "upper", "casefold", "strip", "lstrip", "rstrip",
+        "split", "rsplit", "replace", "startswith", "endswith",
+        "join", "format", "format_map", "find", "rfind", "index",
+        "count", "append", "extend", "insert", "remove", "pop",
+        "sort", "reverse", "copy", "get", "keys", "values", "items",
+        "setdefault", "update", "add", "discard", "difference",
+        "intersection", "union", "encode", "decode", "read", "write",
+        "close", "seek", "tell", "is_file", "exists", "mkdir",
+    }
 
     class_definitions = [
         definition
@@ -436,15 +473,39 @@ def analyze_dependencies(file_sources):
                         )
 
                 if receiver_class:
-                    selected = [
-                        item for item in candidates
-                        if (
-                            item.get("class_name") == receiver_class
-                            or item.get("class_name")
-                            == receiver_class.split(".")[-1]
-                        )
-                    ]
+                    def methods_for_class(class_name, visited=None):
+                        """Find a class's own method, then inherited methods."""
+                        visited = set() if visited is None else visited
+                        if class_name in visited:
+                            return []
+                        visited.add(class_name)
 
+                        own = [
+                            item for item in candidates
+                            if item.get("class_name") in {
+                                class_name, class_name.split(".")[-1]
+                            }
+                        ]
+                        if own:
+                            return own  # Overrides take precedence.
+
+                        bases = class_bases.get(class_name, [])
+                        matches = []
+                        for base_name in bases:
+                            if not base_name:
+                                continue
+                            base_classes = [
+                                cls for cls in class_definitions
+                                if cls["name"] == base_name
+                                or cls["qualified_name"] == base_name
+                            ]
+                            if len(base_classes) == 1:
+                                matches.extend(methods_for_class(
+                                    base_classes[0]["qualified_name"], visited
+                                ))
+                        return matches
+
+                    selected = methods_for_class(receiver_class)
                     if selected:
                         resolution_reason = "class_or_receiver"
 
@@ -522,6 +583,7 @@ def analyze_dependencies(file_sources):
                         "called_name": call_name,
                         "receiver_name": receiver_name,
                         "call_line": call["line"],
+                        "argument_names": call.get("argument_names", []),
                         "definition_file": definition["file"],
                         "definition_line": definition["line"],
                         "definition_type": definition["type"],
@@ -549,6 +611,13 @@ def analyze_dependencies(file_sources):
                 ):
                     continue
 
+                if (
+                    receiver_name is not None
+                    and call_name in common_external_methods
+                    and not candidates
+                ):
+                    continue
+
                 if candidates:
                     status = "ambiguous_or_unresolved"
                     message = (
@@ -571,7 +640,79 @@ def analyze_dependencies(file_sources):
                 })
 
     # ---------------------------------------------------------
-    # 6. Record module import dependencies.
+    # 6. Resolve simple function callbacks conservatively.
+    # ---------------------------------------------------------
+    # If execute(process, ...) calls callback(...) and callback is a
+    # parameter of execute, connect that call to process only when a unique
+    # incoming call supplies a uniquely defined project function.
+    remaining_unresolved = []
+    for unresolved in unresolved_calls:
+        caller = unresolved.get("caller_function")
+        if not caller or unresolved.get("receiver_name") is not None:
+            remaining_unresolved.append(unresolved)
+            continue
+
+        caller_defs = [
+            item for item in definitions.get(caller.get("name"), [])
+            if item.get("file") == unresolved.get("caller_file")
+            and item.get("line") == caller.get("line")
+            and item.get("type") == "function"
+        ]
+        if len(caller_defs) != 1:
+            remaining_unresolved.append(unresolved)
+            continue
+
+        params = caller_defs[0].get("parameters", [])
+        if unresolved.get("called_name") not in params:
+            remaining_unresolved.append(unresolved)
+            continue
+        param_index = params.index(unresolved["called_name"])
+
+        incoming = [
+            edge for edge in resolved_calls
+            if edge.get("definition_file") == caller_defs[0]["file"]
+            and edge.get("definition_line") == caller_defs[0]["line"]
+            and len(edge.get("argument_names", [])) > param_index
+            and edge["argument_names"][param_index]
+        ]
+        callback_targets = []
+        for edge in incoming:
+            arg_name = edge["argument_names"][param_index]
+            candidates_for_arg = [
+                item for item in definitions.get(arg_name, [])
+                if item.get("type") == "function"
+            ]
+            # Only resolve when the function value is unambiguous.
+            if len(candidates_for_arg) == 1:
+                callback_targets.append((edge, candidates_for_arg[0]))
+
+        unique_targets = {
+            (target["file"], target["line"]): target
+            for _, target in callback_targets
+        }
+        if len(unique_targets) != 1:
+            remaining_unresolved.append(unresolved)
+            continue
+
+        target = next(iter(unique_targets.values()))
+        resolved_calls.append({
+            "caller_file": unresolved["caller_file"],
+            "caller_function": caller,
+            "called_name": unresolved["called_name"],
+            "receiver_name": None,
+            "call_line": unresolved["call_line"],
+            "argument_names": [],
+            "definition_file": target["file"],
+            "definition_line": target["line"],
+            "definition_type": target["type"],
+            "definition_class": target.get("class_name"),
+            "definition_qualified_name": target["qualified_name"],
+            "resolution_reason": "callback_argument",
+        })
+    unresolved_calls = remaining_unresolved
+
+    # ---------------------------------------------------------
+    # 7. Record module import dependencies.
     # ---------------------------------------------------------
     import_dependencies = []
 

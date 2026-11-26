@@ -1,0 +1,272 @@
+{
+  "approach": "llm_only",
+  "model": "gemini-flash-latest",
+  "cases": [
+    {
+      "case_id": "sample_project_calculate_total",
+      "status": "success",
+      "predictions": [
+        {
+          "file": "sample_project/app.py",
+          "function": "ShoppingCart.checkout",
+          "definition_line": 4,
+          "reason": "Directly calls calculate_total to compute the total cost.",
+          "evidence": "total = calculate_total(price, quantity)"
+        },
+        {
+          "file": "sample_project/app.py",
+          "function": "main",
+          "definition_line": 8,
+          "reason": "Indirectly calls calculate_total via ShoppingCart.checkout.",
+          "evidence": "result = cart.checkout(100, 2)"
+        }
+      ]
+    },
+    {
+      "case_id": "multiple_direct_callers",
+      "status": "success",
+      "predictions": [
+        {
+          "file": "multi.py",
+          "function": "caller_a",
+          "definition_line": 4,
+          "reason": "Directly calls target()",
+          "evidence": "return target()"
+        },
+        {
+          "file": "multi.py",
+          "function": "caller_b",
+          "definition_line": 7,
+          "reason": "Directly calls target()",
+          "evidence": "return target()"
+        }
+      ]
+    },
+    {
+      "case_id": "long_indirect_call_chain",
+      "status": "success",
+      "predictions": [
+        {
+          "file": "chain.py",
+          "function": "middle",
+          "definition_line": 4,
+          "reason": "Directly calls target() and returns its result.",
+          "evidence": "def middle():\n    return target()"
+        },
+        {
+          "file": "chain.py",
+          "function": "outer",
+          "definition_line": 7,
+          "reason": "Indirectly affected by calling middle(), which calls target().",
+          "evidence": "def outer():\n    return middle()"
+        },
+        {
+          "file": "chain.py",
+          "function": "entry",
+          "definition_line": 10,
+          "reason": "Indirectly affected by calling outer(), which calls middle(), which calls target().",
+          "evidence": "def entry():\n    return outer()"
+        }
+      ]
+    },
+    {
+      "case_id": "duplicate_names_explicit_import",
+      "status": "success",
+      "predictions": [
+        {
+          "file": "caller.py",
+          "function": "run",
+          "definition_line": 3,
+          "reason": "Directly calls calculate imported from module_a",
+          "evidence": "def run():\n    return calculate()"
+        }
+      ]
+    },
+    {
+      "case_id": "target_has_no_callers",
+      "status": "success",
+      "predictions": []
+    },
+    {
+      "case_id": "target_not_found",
+      "status": "success",
+      "predictions": []
+    },
+    {
+      "case_id": "ambiguous_duplicate_names",
+      "status": "success",
+      "predictions": [
+        {
+          "file": "caller.py",
+          "function": "run",
+          "definition_line": 1,
+          "reason": "run calls calculate() directly",
+          "evidence": "return calculate()"
+        }
+      ]
+    },
+    {
+      "case_id": "same_method_name_in_different_classes",
+      "status": "success",
+      "predictions": [
+        {
+          "file": "calculator.py",
+          "function": "calculate_total",
+          "definition_line": 9,
+          "reason": "Directly instantiates PriceCalculator and calls its calculate method.",
+          "evidence": "calculator = PriceCalculator()\n    return calculator.calculate(100)"
+        }
+      ]
+    },
+    {
+      "case_id": "aliased_import_cross_file",
+      "status": "success",
+      "predictions": [
+        {
+          "file": "checkout.py",
+          "function": "checkout",
+          "definition_line": 3,
+          "reason": "checkout directly calls calculate_total (imported as calc_total)",
+          "evidence": "return calc_total(price, quantity)"
+        }
+      ]
+    },
+    {
+      "case_id": "module_qualified_call",
+      "status": "success",
+      "predictions": [
+        {
+          "file": "caller.py",
+          "function": "run",
+          "definition_line": 3,
+          "reason": "Directly calls calculator.calculate(5)",
+          "evidence": "return calculator.calculate(5)"
+        }
+      ]
+    },
+    {
+      "case_id": "cross_file_indirect_chain",
+      "status": "success",
+      "predictions": [
+        {
+          "file": "service.py",
+          "function": "process",
+          "definition_line": 3,
+          "reason": "Directly imports and calls normalize",
+          "evidence": "return normalize(value)"
+        },
+        {
+          "file": "app.py",
+          "function": "main",
+          "definition_line": 3,
+          "reason": "Indirectly calls normalize via process",
+          "evidence": "return process(' HELLO ')"
+        }
+      ]
+    },
+    {
+      "case_id": "nested_function_direct_caller",
+      "status": "success",
+      "predictions": [
+        {
+          "file": "nested.py",
+          "function": "inner",
+          "definition_line": 5,
+          "reason": "Directly calls target() and returns its result.",
+          "evidence": "def inner():\n        return target()"
+        },
+        {
+          "file": "nested.py",
+          "function": "outer",
+          "definition_line": 4,
+          "reason": "Indirectly affected as it invokes inner(), which calls target().",
+          "evidence": "return inner()"
+        }
+      ]
+    },
+    {
+      "case_id": "function_passed_as_callback_dynamic_impact",
+      "status": "success",
+      "predictions": [
+        {
+          "file": "callbacks.py",
+          "function": "execute",
+          "definition_line": 4,
+          "reason": "Directly invokes the callback argument, which receives process when called from main.",
+          "evidence": "return callback(value)"
+        },
+        {
+          "file": "callbacks.py",
+          "function": "main",
+          "definition_line": 7,
+          "reason": "Passes process directly as an argument to execute.",
+          "evidence": "return execute(process, 5)"
+        }
+      ]
+    },
+    {
+      "case_id": "unresolved_external_api_does_not_create_project_impact",
+      "status": "success",
+      "predictions": [
+        {
+          "file": "external_api.py",
+          "function": "run",
+          "definition_line": 4,
+          "reason": "Directly calls transform(value) to process the input value before making a request.",
+          "evidence": "cleaned = transform(value)"
+        }
+      ]
+    },
+    {
+      "case_id": "unresolved_name_not_mistaken_for_target",
+      "status": "success",
+      "predictions": []
+    },
+    {
+      "case_id": "dynamic_getattr_call",
+      "status": "success",
+      "predictions": [
+        {
+          "file": "dynamic.py",
+          "function": "run",
+          "definition_line": 5,
+          "reason": "run dynamically resolves and invokes methods via getattr, allowing it to invoke calculate when passed a Calculator instance and 'calculate'.",
+          "evidence": "operation = getattr(obj, method_name)\n    return operation(value)"
+        }
+      ]
+    },
+    {
+      "case_id": "inherited_method_call",
+      "status": "success",
+      "predictions": [
+        {
+          "file": "inheritance.py",
+          "function": "run_base",
+          "definition_line": 8,
+          "reason": "Directly instantiates Base and calls calculate() on it.",
+          "evidence": "return Base().calculate(3)"
+        },
+        {
+          "file": "inheritance.py",
+          "function": "run_child",
+          "definition_line": 11,
+          "reason": "Instantiates Child, which inherits calculate() from Base, and calls calculate().",
+          "evidence": "return Child().calculate(3)"
+        }
+      ]
+    },
+    {
+      "case_id": "override_does_not_resolve_to_base_method",
+      "status": "success",
+      "predictions": [
+        {
+          "file": "override.py",
+          "function": "run_base",
+          "definition_line": 9,
+          "reason": "run_base directly instantiates Base and calls calculate()",
+          "evidence": "return Base().calculate()"
+        }
+      ]
+    }
+  ]
+}

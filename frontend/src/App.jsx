@@ -959,15 +959,24 @@ function App() {
         }
       );
 
-      const data = await response.json();
+      const responseText = await response.text();
+
+      let data;
+      try {
+        data = responseText ? JSON.parse(responseText) : {};
+      } catch {
+        data = { detail: responseText || "The backend returned an empty response." };
+      }
 
       if (!response.ok) {
         throw new Error(
-          data.detail || "Agentic analysis failed."
+          `HTTP ${response.status}: ${
+            data.detail || "Agentic analysis failed."
+          }`
         );
       }
 
-      setAgentResult(data);
+setAgentResult(data);
     } catch (err) {
       setAgentError(
         err.message ||
@@ -1093,64 +1102,98 @@ function App() {
 
         {agentResult && (
           <div className="repository-results ai-report agent-results">
-            <div className="ai-report-heading">
+            <div className="agent-report-topline">
               <div>
-                <span className="ai-report-eyebrow">
-                  CODELENS · AGENTIC WORKFLOW
-                </span>
-                <h3>Agent analysis completed</h3>
-                <p>
-                  Repository: <strong>{agentResult.repository || agentFile?.name}</strong>
-                </p>
-                <p>
-                  Python files used: <strong>{agentResult.python_files_used ?? "—"}</strong>
+                <span className="ai-report-eyebrow">CODELENS / AGENT WORKSPACE</span>
+                <h3>Analysis report</h3>
+                <p className="agent-report-subtitle">
+                  A structured view of the agent's answer and the tools reported for this run.
                 </p>
               </div>
-              <span className="ai-report-success">Response received</span>
+              <span className="ai-report-success"><span className="agent-success-dot" /> Analysis complete</span>
             </div>
 
-            <section className="ai-report-section">
-              <h3>Your Request</h3>
+            <div className="agent-summary-grid">
+              <article className="agent-summary-card agent-summary-repository">
+                <span className="agent-summary-label">REPOSITORY</span>
+                <strong title={agentResult.repository || agentFile?.name || "Uploaded repository"}>
+                  {agentResult.repository || agentFile?.name || "Uploaded repository"}
+                </strong>
+                <span className="agent-summary-footnote">Source archive</span>
+              </article>
+              <article className="agent-summary-card">
+                <span className="agent-summary-label">PYTHON FILES</span>
+                <strong>{agentResult.python_files_used ?? "—"}</strong>
+                <span className="agent-summary-footnote">Files used by the agent</span>
+              </article>
+              <article className="agent-summary-card">
+                <span className="agent-summary-label">TOOLS REPORTED</span>
+                <strong>{Array.isArray(agentResult.tools_used) ? agentResult.tools_used.length : 0}</strong>
+                <span className="agent-summary-footnote">Workflow steps returned</span>
+              </article>
+            </div>
+
+            <section className="agent-report-section agent-request-card">
+              <div className="agent-section-heading">
+                <span className="agent-section-icon">⌕</span>
+                <div>
+                  <span className="agent-section-kicker">ANALYSIS GOAL</span>
+                  <h4>Your request</h4>
+                </div>
+              </div>
               <p>{agentResult.request || agentRequest}</p>
             </section>
 
-            <section className="ai-report-section">
-              <h3>Agent Answer</h3>
-              <p className="ask-answer">{agentResult.agent_answer || "The agent did not return an answer."}</p>
+            <section className="agent-report-section agent-answer-card">
+              <div className="agent-section-heading">
+                <span className="agent-section-icon agent-answer-icon">✦</span>
+                <div>
+                  <span className="agent-section-kicker">GENERATED RESPONSE</span>
+                  <h4>Agent answer</h4>
+                </div>
+              </div>
+              <div className="agent-answer-content">
+                {agentResult.agent_answer || "The agent did not return an answer."}
+              </div>
             </section>
 
-            <section className="ai-report-section">
-              <h3>Tools Used</h3>
+            <section className="agent-report-section agent-tools-section">
+              <div className="agent-section-heading agent-tools-heading">
+                <span className="agent-section-icon">⟲</span>
+                <div>
+                  <span className="agent-section-kicker">EXECUTION TRACE</span>
+                  <h4>Tools used</h4>
+                  <p>Tools reported by the backend for this analysis.</p>
+                </div>
+              </div>
               {Array.isArray(agentResult.tools_used) && agentResult.tools_used.length > 0 ? (
-                <>
-                  <p className="agent-tool-description">
-                    The agent selected the following tools while working on your request.
-                  </p>
-                  <div className="agent-tool-list">
-                    {agentResult.tools_used.map((tool, index) => (
-                      <div className="agent-tool-item" key={`${tool}-${index}`}>
-                        <span className="agent-tool-step">{String(index + 1).padStart(2, "0")}</span>
-                        <div>
-                          <strong>{formatLabel(tool)}</strong>
-                          <p>{getAgentToolDescription(tool)}</p>
-                        </div>
-                        <span className="agent-tool-check">✓</span>
+                <div className="agent-tool-list">
+                  {agentResult.tools_used.map((tool, index) => (
+                    <div className="agent-tool-item" key={`${tool}-${index}`}>
+                      <span className="agent-tool-step">{String(index + 1).padStart(2, "0")}</span>
+                      <div className="agent-tool-copy">
+                        <strong>{formatLabel(tool)}</strong>
+                        <p>{getAgentToolDescription(tool)}</p>
                       </div>
-                    ))}
-                  </div>
-                </>
+                      <span className="agent-tool-status">Completed</span>
+                    </div>
+                  ))}
+                </div>
               ) : (
-                <p>The response did not include a tool-use trace.</p>
+                <div className="agent-no-tools">
+                  <strong>No tool trace returned</strong>
+                  <p>The answer was received, but the backend response did not include a list of tools used.</p>
+                </div>
               )}
               {agentResult.tool_call_limit !== undefined && (
                 <p className="agent-limit-note">
-                  Maximum tool calls allowed for this run: {agentResult.tool_call_limit}
+                  Tool-call limit for this run: <strong>{agentResult.tool_call_limit}</strong>
                 </p>
               )}
             </section>
 
-            <details className="ai-raw-details">
-              <summary>View complete agent response data</summary>
+            <details className="ai-raw-details agent-raw-details">
+              <summary>Inspect raw response (technical details)</summary>
               <DataValue value={agentResult} />
             </details>
           </div>
