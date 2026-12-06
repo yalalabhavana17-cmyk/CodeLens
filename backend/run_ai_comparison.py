@@ -1,14 +1,16 @@
 import argparse
 import json
-import os
 import re
 import time
 from pathlib import Path
 
-from dotenv import load_dotenv
-from google import genai
-
 from dependency_analyzer import analyze_dependencies
+from gemini_client import (
+    GeminiQuotaError,
+    generate_content_with_retry,
+    get_gemini_client,
+    get_model_name,
+)
 from impact_analyzer import analyze_change_impact
 from rag_retriever import retrieve_relevant_code
 
@@ -18,7 +20,7 @@ DATASET_PATH = BASE_DIR / "tests" / "impact_dataset.json"
 RESULTS_DIR = BASE_DIR / "comparative_results"
 CHECKPOINT_DIR = RESULTS_DIR / "ai_checkpoints"
 
-MODEL_NAME = "gemini-flash-latest"
+MODEL_NAME = get_model_name("GEMINI_COMPARISON_MODEL")
 
 APPROACHES = ("llm_only", "static_rag", "codelens_hybrid")
 
@@ -263,59 +265,29 @@ def save_checkpoint(path, approach, completed):
 
 def call_gemini(client, prompt, max_attempts=3):
     """Retry temporary failures, but stop immediately on quota exhaustion."""
+    try:
+        response = generate_content_with_retry(
+            contents=prompt,
+            model_name=MODEL_NAME,
+            config={
+                "temperature": 0,
+                "response_mime_type": "application/json",
+            },
+            client=client,
+            max_attempts=max_attempts,
+        )
+    except GeminiQuotaError as exc:
+        raise RuntimeError(
+            "Gemini quota exhausted. Successful checkpoint cases "
+            "are preserved. Wait for quota reset or check your "
+            "Google AI Studio quota before retrying."
+        ) from exc
 
-    for attempt in range(1, max_attempts + 1):
-        try:
-            response = client.models.generate_content(
-                model=MODEL_NAME,
-                contents=prompt,
-                config={
-                    "temperature": 0,
-                    "response_mime_type": "application/json",
-                },
-            )
+    response_text = getattr(response, "text", None)
+    if not response_text:
+        raise ValueError("Gemini returned an empty response.")
 
-            response_text = getattr(response, "text", None)
-            if not response_text:
-                raise ValueError("Gemini returned an empty response.")
-
-            return response_text
-
-        except Exception as exc:
-            error = str(exc)
-            upper_error = error.upper()
-
-            # A quota error won't be fixed by retrying after a few seconds.
-            if (
-                "429" in error
-                or "RESOURCE_EXHAUSTED" in upper_error
-                or "QUOTA EXCEEDED" in upper_error
-            ):
-                raise RuntimeError(
-                    "Gemini quota exhausted. Successful checkpoint cases "
-                    "are preserved. Wait for quota reset or check your "
-                    "Google AI Studio quota before retrying."
-                ) from exc
-
-            # Retry temporary service failures only.
-            is_temporary = (
-                "503" in error
-                or "UNAVAILABLE" in upper_error
-                or "502" in error
-                or "504" in error
-            )
-
-            if not is_temporary or attempt == max_attempts:
-                raise
-
-            wait_seconds = 2 ** attempt
-            print(
-                f"Temporary API failure ({attempt}/{max_attempts}). "
-                f"Retrying in {wait_seconds}s: {exc}"
-            )
-            time.sleep(wait_seconds)
-
-    raise RuntimeError("Gemini request failed.")
+    return response_text
 
 
 
@@ -415,16 +387,11 @@ def main():
     )
     args = parser.parse_args()
 
-    load_dotenv(BASE_DIR / ".env")
-
-    api_key = os.getenv("GEMINI_API_KEY")
-    if not api_key:
-        raise SystemExit(
-            "GEMINI_API_KEY was not found. Check that backend/.env contains it."
-        )
-
     cases = load_dataset()
-    client = genai.Client(api_key=api_key)
+    try:
+        client = get_gemini_client()
+    except Exception as exc:
+        raise SystemExit(str(exc)) from exc
 
     run_approach(
         approach=args.approach,

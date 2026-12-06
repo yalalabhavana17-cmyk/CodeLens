@@ -1,25 +1,9 @@
 
 import ast
 import json
-import os
-import time
 
-from dotenv import load_dotenv
-from google import genai
-from google.genai import errors
-
+from gemini_client import generate_content_with_retry, get_model_name
 from rag_retriever import retrieve_relevant_code
-
-load_dotenv()
-
-api_key = os.getenv("GEMINI_API_KEY")
-
-if not api_key:
-    raise ValueError(
-        "GEMINI_API_KEY not found. Check your backend/.env file."
-    )
-
-client = genai.Client(api_key=api_key)
 
 
 def _normalize_path(path):
@@ -372,22 +356,11 @@ SUPPLEMENTARY RAG EVIDENCE:
 {json.dumps(rag_evidence, indent=2)}
 """
 
-    # 4. Retry temporary Gemini server errors.
-    response = None
-
-    for attempt in range(3):
-        try:
-            response = client.models.generate_content(
-                model="gemini-3.8-flash",
-                contents=prompt,
-            )
-            break
-
-        except errors.ServerError:
-            if attempt == 2:
-                raise
-
-            time.sleep(2 ** attempt)
+    # 4. Call Gemini with centralized bounded retry and error classification.
+    response = generate_content_with_retry(
+        contents=prompt,
+        model_name=get_model_name("GEMINI_IMPACT_MODEL"),
+    )
 
     if response is None:
         raise RuntimeError("Gemini did not return a response.")

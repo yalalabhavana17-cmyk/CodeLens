@@ -1,25 +1,14 @@
 
-import os
-
-from dotenv import load_dotenv
-from google import genai
-
-# Load the API key from the .env file.
-load_dotenv()
-
-api_key = os.getenv("GEMINI_API_KEY")
-
-if not api_key:
-    raise ValueError(
-        "GEMINI_API_KEY not found. Check your backend/.env file."
-    )
-
-# Create the Gemini client.
-client = genai.Client(api_key=api_key)
+from gemini_client import (
+    GeminiError,
+    generate_content_with_retry,
+    get_model_name,
+    sanitize_error_text,
+)
 
 try:
-    response = client.models.generate_content(
-        model="gemini-flash-latest",
+    response = generate_content_with_retry(
+        model_name=get_model_name(),
         contents=(
             "You are helping with CodeLens, a Python codebase "
             "analysis project. Explain what a Python function "
@@ -30,6 +19,9 @@ try:
     print("\nGemini response:")
     print(response.text)
 
+except GeminiError as error:
+    print("\nGemini request failed.")
+    print("Error:", error.user_message)
 except Exception as error:
     print("\nGemini request failed.")
-    print("Error:", error)
+    print("Error:", sanitize_error_text(error))

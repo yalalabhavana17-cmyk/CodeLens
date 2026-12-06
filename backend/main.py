@@ -10,6 +10,7 @@ from codebase_qa import answer_codebase_question
 from impact_ai import generate_ai_impact_report
 from fastapi.middleware.cors import CORSMiddleware
 from agent import run_code_agent
+from gemini_client import GeminiError, sanitize_error_text
 import logging
 
 logger = logging.getLogger(__name__)
@@ -454,11 +455,16 @@ async def ask_codebase(
             file_sources,
             question.strip(),
         )
+    except GeminiError as error:
+        raise HTTPException(
+            status_code=error.status_code,
+            detail=error.user_message,
+        ) from error
     except Exception as error:
         raise HTTPException(
             status_code=502,
-            detail=f"Gemini request failed: {str(error)}",
-        )
+            detail=f"Gemini request failed: {sanitize_error_text(error)}",
+        ) from error
 
     return {
     "repository": file.filename,
@@ -558,18 +564,24 @@ async def analyze_impact_ai(
             target_function,
             static_report,
         )
+    except GeminiError as error:
+        raise HTTPException(
+            status_code=error.status_code,
+            detail=error.user_message,
+        ) from error
     except Exception as error:
-        print(
-            f"AI impact analysis error: "
-            f"{type(error).__name__}: {error}"
+        logger.warning(
+            "AI impact analysis error: %s: %s",
+            type(error).__name__,
+            sanitize_error_text(error),
         )
         raise HTTPException(
             status_code=502,
             detail=(
                 f"AI impact analysis failed: "
-                f"{type(error).__name__}: {error}"
+                f"{type(error).__name__}: {sanitize_error_text(error)}"
             ),
-        )
+        ) from error
 
     return {
         "repository": file.filename,
@@ -671,13 +683,22 @@ async def agent_analyze(
 
     try:
         result = run_code_agent(file_sources, request)
+    except GeminiError as error:
+        raise HTTPException(
+            status_code=error.status_code,
+            detail=error.user_message,
+        ) from error
     except ValueError as error:
         raise HTTPException(status_code=400, detail=str(error))
     except Exception as error:
-        logger.exception("CodeLens agent request failed")
+        logger.error(
+            "CodeLens agent request failed: %s: %s",
+            type(error).__name__,
+            sanitize_error_text(error),
+        )
         raise HTTPException(
             status_code=502,
-            detail=f"Agent analysis failed: {type(error).__name__}: {error}",
+            detail=f"Agent analysis failed: {type(error).__name__}: {sanitize_error_text(error)}",
         ) from error
 
     return {

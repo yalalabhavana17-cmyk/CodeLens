@@ -1,21 +1,6 @@
 
-import os
-
-from dotenv import load_dotenv
-from google import genai
-
+from gemini_client import generate_content_with_retry, get_model_name
 from rag_retriever import retrieve_relevant_code
-
-load_dotenv()
-
-api_key = os.getenv("GEMINI_API_KEY")
-
-if not api_key:
-    raise ValueError(
-        "GEMINI_API_KEY not found. Check your backend/.env file."
-    )
-
-client = genai.Client(api_key=api_key)
 
 
 def answer_codebase_question(file_sources, question):
@@ -88,9 +73,9 @@ USER QUESTION:
 {question}
 """
 
-    response = client.models.generate_content(
-        model="gemini-flash-latest",
+    response = generate_content_with_retry(
         contents=prompt,
+        model_name=get_model_name("GEMINI_QA_MODEL"),
     )
 
     return {
