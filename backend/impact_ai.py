@@ -3,7 +3,7 @@ import ast
 import json
 
 from gemini_client import generate_content_with_retry, get_model_name
-from rag_retriever import retrieve_relevant_code
+from rag_retriever import build_retrieval_index, retrieve_relevant_code
 
 
 def _normalize_path(path):
@@ -238,6 +238,8 @@ def generate_ai_impact_report(
     file_sources,
     target_function,
     static_impact_report,
+    retrieval_index=None,
+    rag_top_k=5,
 ):
     """
     Combine static analysis, direct source evidence, RAG retrieval,
@@ -279,7 +281,8 @@ def generate_ai_impact_report(
     retrieved_chunks = retrieve_relevant_code(
         file_sources=file_sources,
         question=question,
-        top_k=8,
+        top_k=rag_top_k,
+        retrieval_index=retrieval_index,
     )
 
     rag_evidence = [
