@@ -146,7 +146,9 @@ export default function AgenticAnalysisView({
         <div className="panel-title-group">
           <h2>Agentic Codebase Analysis</h2>
           <p className="muted-copy">
-            Give the CodeLens agent an analysis goal. It selects bounded deterministic AST and RAG tools and synthesizes an evidence-backed response.
+            {mode === "quick"
+              ? "Trace function dependencies quickly with static analysis and inspect the exact call-site evidence."
+              : "Give the CodeLens agent an analysis goal. It selects bounded AST and RAG tools and synthesizes an evidence-backed response."}
           </p>
         </div>
 
