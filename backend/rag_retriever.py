@@ -1,15 +1,20 @@
-
 import ast
+
 from sklearn.feature_extraction.text import TfidfVectorizer
 from sklearn.metrics.pairwise import cosine_similarity
 
 
-def chunk_python_code(file_sources):
-    """
-    Split Python files into function, class, and module-level chunks.
-    Preserve file paths and line numbers for evidence.
-    """
+class RetrievalIndex:
+    """Reusable TF-IDF index for one immutable repository snapshot."""
 
+    def __init__(self, chunks, vectorizer, document_vectors):
+        self.chunks = chunks
+        self.vectorizer = vectorizer
+        self.document_vectors = document_vectors
+
+
+def chunk_python_code(file_sources):
+    """Split Python files into function, class, and module-level chunks."""
     chunks = []
 
     for file_path, source_code in file_sources.items():
@@ -22,39 +27,26 @@ def chunk_python_code(file_sources):
         covered_lines = set()
 
         for node in ast.walk(tree):
-            if not isinstance(
-                node,
-                (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef),
-            ):
+            if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
                 continue
 
             start_line = node.lineno
             end_line = node.end_lineno
 
-            # Include decorators when present.
             if getattr(node, "decorator_list", None):
-                start_line = min(
-                    start_line,
-                    *(decorator.lineno for decorator in node.decorator_list),
-                )
+                start_line = min(start_line, *(decorator.lineno for decorator in node.decorator_list))
 
             code_text = "\n".join(lines[start_line - 1:end_line])
-
             chunks.append({
                 "file": file_path,
                 "name": node.name,
-                "kind": (
-                    "class" if isinstance(node, ast.ClassDef)
-                    else "function"
-                ),
+                "kind": "class" if isinstance(node, ast.ClassDef) else "function",
                 "start_line": start_line,
                 "end_line": end_line,
                 "code": code_text,
             })
-
             covered_lines.update(range(start_line, end_line + 1))
 
-        # Keep imports, constants, and other module-level code available.
         remaining = [
             (line_number, line)
             for line_number, line in enumerate(lines, start=1)
@@ -74,23 +66,16 @@ def chunk_python_code(file_sources):
     return chunks
 
 
-def retrieve_relevant_code(file_sources, question, top_k=5):
-    """
-    Retrieve the code chunks most relevant to a natural-language question.
-    TF-IDF retrieval is lexical, not a deep semantic embedding model.
-    """
-
+def build_retrieval_index(file_sources):
+    """Parse and vectorize repository chunks once for reuse across queries."""
     chunks = chunk_python_code(file_sources)
-
     if not chunks:
-        return []
+        return RetrievalIndex([], None, None)
 
     documents = [
-        f"{chunk['name']} {chunk['kind']} "
-        f"{chunk['file']} {chunk['code']}"
+        f"{chunk['name']} {chunk['kind']} {chunk['file']} {chunk['code']}"
         for chunk in chunks
     ]
-
     vectorizer = TfidfVectorizer(
         token_pattern=r"(?u)\b\w+\b",
         ngram_range=(1, 2),
@@ -98,34 +83,53 @@ def retrieve_relevant_code(file_sources, question, top_k=5):
 
     try:
         document_vectors = vectorizer.fit_transform(documents)
-        question_vector = vectorizer.transform([question])
+    except ValueError:
+        return RetrievalIndex([], None, None)
+
+    return RetrievalIndex(chunks, vectorizer, document_vectors)
+
+
+def retrieve_from_index(retrieval_index, question, top_k=5):
+    """Run only query vectorization and ranking against a cached index."""
+    if (
+        not retrieval_index
+        or not retrieval_index.chunks
+        or retrieval_index.vectorizer is None
+    ):
+        return []
+
+    try:
+        question_vector = retrieval_index.vectorizer.transform([question])
     except ValueError:
         return []
 
     scores = cosine_similarity(
         question_vector,
-        document_vectors,
+        retrieval_index.document_vectors,
     ).flatten()
 
     ranked_indices = scores.argsort()[::-1]
-
     results = []
 
     for index in ranked_indices:
         score = float(scores[index])
-
-        # Don't return irrelevant chunks with zero similarity.
         if score <= 0:
             continue
 
-        chunk = chunks[index]
-
         results.append({
-            **chunk,
+            **retrieval_index.chunks[index],
             "relevance_score": round(score, 4),
         })
-
         if len(results) >= top_k:
             break
 
     return results
+
+
+def retrieve_relevant_code(file_sources, question, top_k=5, retrieval_index=None):
+    """
+    Retrieve relevant Python code using lexical TF-IDF.
+    Pass a prebuilt index to avoid reparsing and refitting for each query.
+    """
+    index = retrieval_index or build_retrieval_index(file_sources)
+    return retrieve_from_index(index, question, top_k=top_k)
