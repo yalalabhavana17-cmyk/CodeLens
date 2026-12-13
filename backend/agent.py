@@ -1,5 +1,6 @@
 
 import ast
+import time
 
 from google.genai import types
 
@@ -7,10 +8,10 @@ from dependency_analyzer import analyze_dependencies
 from gemini_client import generate_content_with_retry, get_model_name
 from impact_ai import _collect_static_evidence
 from impact_analyzer import analyze_change_impact
-from rag_retriever import retrieve_relevant_code
+from rag_retriever import build_retrieval_index, retrieve_relevant_code
 
 AGENT_MODEL = get_model_name("GEMINI_AGENT_MODEL")
-MAX_TOOL_CALLS = 5
+MAX_TOOL_CALLS = 3
 
 
 def run_code_agent(file_sources, user_request):
@@ -27,8 +28,30 @@ def run_code_agent(file_sources, user_request):
     if not user_request or not user_request.strip():
         raise ValueError("Please provide a question or analysis request.")
 
+    request_started = time.perf_counter()
+    timings = {}
     tool_log = []
     cached_dependencies = None
+    retrieval_started = time.perf_counter()
+    retrieval_index = build_retrieval_index(file_sources)
+    timings["rag_index_build_seconds"] = round(time.perf_counter() - retrieval_started, 4)
+    retrieval_cache = {}
+
+    def get_retrieval(question, top_k):
+        key = (question.strip(), top_k)
+        if key not in retrieval_cache:
+            started = time.perf_counter()
+            retrieval_cache[key] = retrieve_relevant_code(
+                file_sources=file_sources,
+                question=question,
+                top_k=top_k,
+                retrieval_index=retrieval_index,
+            )
+            timings["rag_query_seconds"] = round(
+                timings.get("rag_query_seconds", 0.0) + time.perf_counter() - started,
+                4,
+            )
+        return retrieval_cache[key]
 
     def get_dependencies():
         """Compute repository dependencies at most once per agent request."""
@@ -103,11 +126,7 @@ def run_code_agent(file_sources, user_request):
             return {"error": "A non-empty question is required."}
 
         cleaned_question = question.strip()
-        chunks = retrieve_relevant_code(
-            file_sources=file_sources,
-            question=cleaned_question,
-            top_k=5,
-        )
+        chunks = get_retrieval(cleaned_question, 5)
 
         tool_log.append("search_codebase")
 
@@ -171,11 +190,7 @@ def run_code_agent(file_sources, user_request):
             f"Explain the implementation, callers, dependencies, "
             f"tests, and potential change impact of {target}."
         )
-        retrieved_chunks = retrieve_relevant_code(
-            file_sources=file_sources,
-            question=question,
-            top_k=8,
-        )
+        retrieved_chunks = get_retrieval(question, 5)
 
         tool_log.append("create_impact_report")
         return {
@@ -236,6 +251,7 @@ Guidance:
 - Explain your findings in a clear, student-friendly way.
 """
 
+    gemini_started = time.perf_counter()
     response = generate_content_with_retry(
         contents=instructions,
         model_name=get_model_name("GEMINI_AGENT_MODEL"),
@@ -254,6 +270,8 @@ Guidance:
         ),
         max_attempts=2,
     )
+    timings["gemini_seconds"] = round(time.perf_counter() - gemini_started, 4)
+    timings["total_seconds"] = round(time.perf_counter() - request_started, 4)
 
     return {
         "request": user_request,
@@ -262,4 +280,5 @@ Guidance:
         ),
         "tools_used": tool_log,
         "tool_call_limit": MAX_TOOL_CALLS,
+        "performance": timings,
     }
