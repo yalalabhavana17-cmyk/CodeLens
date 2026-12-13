@@ -679,12 +679,14 @@ async def quick_analyze(
 
         gemini_started = __import__("time").perf_counter()
         if target_function:
+            rag_timings = {}
             report = generate_ai_impact_report(
                 file_sources,
                 target_function,
                 static_report,
                 retrieval_index=retrieval_index,
                 rag_top_k=5,
+                timing_stats=rag_timings,
             )
         else:
             retrieved = retrieve_from_index(retrieval_index, request.strip(), top_k=5)
@@ -748,6 +750,9 @@ async def quick_analyze(
         "performance": {
             "rag_index_build_seconds": rag_index_seconds,
             "static_analysis_seconds": static_seconds,
+            "rag_query_seconds": rag_timings.get("rag_query_seconds", 0.0) if target_function else round(
+                time.perf_counter() - rag_started - rag_index_seconds, 4
+            ),
             "gemini_seconds": gemini_seconds,
             "total_seconds": round(__import__("time").perf_counter() - started, 4),
         },
