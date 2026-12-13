@@ -2,6 +2,7 @@
 from fastapi import FastAPI, UploadFile, File, HTTPException
 import ast
 import json
+import time
 import io
 import zipfile
 from pathlib import PurePosixPath
@@ -598,7 +599,7 @@ async def quick_analyze(
     file: UploadFile = File(...),
 ):
     """Fast evidence-first analysis: static analysis, one RAG index, one Gemini call."""
-    started = __import__("time").perf_counter()
+    started = time.perf_counter()
 
     if not file.filename or not file.filename.lower().endswith(".zip"):
         raise HTTPException(status_code=400, detail="Please upload a ZIP file.")
