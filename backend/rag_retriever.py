@@ -1,7 +1,13 @@
 import ast
+import hashlib
+from collections import OrderedDict
 
 from sklearn.feature_extraction.text import TfidfVectorizer
 from sklearn.metrics.pairwise import cosine_similarity
+
+
+_INDEX_CACHE = OrderedDict()
+_MAX_CACHED_REPOSITORIES = 2
 
 
 class RetrievalIndex:
@@ -67,10 +73,25 @@ def chunk_python_code(file_sources):
 
 
 def build_retrieval_index(file_sources):
-    """Parse and vectorize repository chunks once for reuse across queries."""
+    """Parse and vectorize once; reuse a small cache across repeated uploads."""
+    digest = hashlib.sha256()
+    for path, source in sorted(file_sources.items()):
+        digest.update(path.encode("utf-8", errors="replace"))
+        digest.update(b"\\0")
+        digest.update(source.encode("utf-8", errors="replace"))
+        digest.update(b"\\0")
+    cache_key = digest.hexdigest()
+
+    cached = _INDEX_CACHE.get(cache_key)
+    if cached is not None:
+        _INDEX_CACHE.move_to_end(cache_key)
+        return cached
+
     chunks = chunk_python_code(file_sources)
     if not chunks:
-        return RetrievalIndex([], None, None)
+        index = RetrievalIndex([], None, None)
+        _INDEX_CACHE[cache_key] = index
+        return index
 
     documents = [
         f"{chunk['name']} {chunk['kind']} {chunk['file']} {chunk['code']}"
@@ -84,9 +105,15 @@ def build_retrieval_index(file_sources):
     try:
         document_vectors = vectorizer.fit_transform(documents)
     except ValueError:
-        return RetrievalIndex([], None, None)
+        index = RetrievalIndex([], None, None)
+    else:
+        index = RetrievalIndex(chunks, vectorizer, document_vectors)
 
-    return RetrievalIndex(chunks, vectorizer, document_vectors)
+    _INDEX_CACHE[cache_key] = index
+    _INDEX_CACHE.move_to_end(cache_key)
+    while len(_INDEX_CACHE) > _MAX_CACHED_REPOSITORIES:
+        _INDEX_CACHE.popitem(last=False)
+    return index
 
 
 def retrieve_from_index(retrieval_index, question, top_k=5):
