@@ -1,5 +1,6 @@
 import { DataValue } from "./DataInspector";
 import FileDropzone from "./FileDropzone";
+import MarkdownRenderer from "./MarkdownRenderer";
 import {
   BotIcon,
   CheckCircleIcon,
@@ -280,7 +281,7 @@ export default function AgenticAnalysisView({
               </div>
 
               <div className="agent-answer-prose">
-                {agentResult.agent_answer || "The agent returned an empty response."}
+                <MarkdownRenderer content={agentResult.agent_answer || "The agent returned an empty response."} />
               </div>
 
               <details className="raw-drawer">
