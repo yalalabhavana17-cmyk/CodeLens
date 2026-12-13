@@ -46,6 +46,84 @@ const EXAMPLE_GOALS = [
   },
 ];
 
+
+function QuickImpactReport({ report }) {
+  if (!report) return null;
+  const target = report.target || {};
+  const renderCallers = (title, callers) => (
+    <section className="quick-report-section">
+      <h4>{title} <span className="quick-count">{callers.length}</span></h4>
+      {callers.length ? (
+        <div className="quick-caller-list">
+          {callers.map((caller, index) => (
+            <div className="quick-caller-item" key={`${caller.file}-${caller.call_line}-${index}`}>
+              <div>
+                <strong>{caller.qualified_name || caller.function}</strong>
+                <small>{caller.file}</small>
+              </div>
+              <code>Call line {caller.call_line ?? "—"}</code>
+            </div>
+          ))}
+        </div>
+      ) : <p className="quick-empty">No callers of this type were resolved.</p>}
+    </section>
+  );
+
+  return (
+    <div className="quick-impact-report">
+      <section className="quick-target-card">
+        <span className="eyebrow">TARGET FUNCTION</span>
+        <h3>{target.qualified_name || target.name || "Target not resolved"}</h3>
+        {target.signature && <code className="quick-signature">{target.signature}</code>}
+        <p>{target.file || "File unavailable"}{target.line ? ` · Line ${target.line}` : ""}</p>
+      </section>
+
+      <section className="quick-report-section">
+        <h4>Impact Summary</h4>
+        <p>{report.summary || "No summary was generated."}</p>
+        <div className="quick-impact-stats">
+          <span><strong>{report.direct_callers?.length ?? 0}</strong> Direct callers</span>
+          <span><strong>{report.indirect_callers?.length ?? 0}</strong> Indirect callers</span>
+          <span><strong>{report.affected_count ?? 0}</strong> Total affected</span>
+        </div>
+      </section>
+
+      {renderCallers("Direct Callers", report.direct_callers || [])}
+      {renderCallers("Indirect Callers", report.indirect_callers || [])}
+
+      {!!report.dependency_edges?.length && (
+        <section className="quick-report-section">
+          <h4>Dependency Evidence</h4>
+          <div className="quick-edge-list">
+            {report.dependency_edges.map((edge, index) => (
+              <div className="quick-edge-item" key={`${edge.caller}-${edge.call_line}-${index}`}>
+                <code>{edge.caller}</code>
+                <span>calls</span>
+                <code>{edge.callee}</code>
+                <small>{edge.caller_file} · line {edge.call_line ?? "—"}</small>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
+
+      {!!report.risk_indicators?.length && (
+        <section className="quick-report-section">
+          <h4>What to Verify</h4>
+          <ul>{report.risk_indicators.map((risk, index) => <li key={index}>{risk}</li>)}</ul>
+        </section>
+      )}
+
+      {!!report.limitations?.length && (
+        <section className="quick-report-section quick-limitations">
+          <h4>Static Analysis Limitations</h4>
+          <ul>{report.limitations.map((item, index) => <li key={index}>{item}</li>)}</ul>
+        </section>
+      )}
+    </div>
+  );
+}
+
 export default function AgenticAnalysisView({
   file,
   onSelectFile,
@@ -95,7 +173,7 @@ export default function AgenticAnalysisView({
                 aria-pressed={mode === "quick"}
                 onClick={() => onModeChange?.("quick")}
               >
-                Quick Analysis · 1 Gemini call
+                Quick Analysis · Static
               </button>
               <button
                 type="button"
@@ -108,7 +186,7 @@ export default function AgenticAnalysisView({
             </div>
             <p className="muted-copy">
               {mode === "quick"
-                ? "Fast evidence-first report using static analysis, cached TF-IDF retrieval, and one Gemini generation request."
+                ? "Fast, deterministic dependency analysis. No Gemini request is made in this mode."
                 : "Deeper tool-driven investigation with a reduced remote-call budget."}
             </p>
           </div>
@@ -156,7 +234,7 @@ export default function AgenticAnalysisView({
           <div className="agent-progress-bar" role="status">
             <span className="spinner-dot" />
             <span>
-              {mode === "quick" ? "Collecting static and RAG evidence, then generating one AI report..." : "CodeLens Agent is selecting tools and inspecting the repository..."}
+              {mode === "quick" ? "Tracing direct and indirect callers with static analysis..." : "CodeLens Agent is selecting tools and inspecting the repository..."}
             </span>
           </div>
         )}
@@ -280,9 +358,13 @@ export default function AgenticAnalysisView({
                 <span>Goal:</span> {agentResult.request || requestText}
               </div>
 
-              <div className="agent-answer-prose">
-                <MarkdownRenderer content={agentResult.agent_answer || "The agent returned an empty response."} />
-              </div>
+              {agentResult.mode === "quick" && agentResult.impact_report ? (
+                <QuickImpactReport report={agentResult.impact_report} />
+              ) : (
+                <div className="agent-answer-prose">
+                  <MarkdownRenderer content={agentResult.agent_answer || "The agent returned an empty response."} />
+                </div>
+              )}
 
               <details className="raw-drawer">
                 <summary>Inspect raw agent response payload</summary>
