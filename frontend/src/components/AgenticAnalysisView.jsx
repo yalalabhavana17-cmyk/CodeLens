@@ -54,6 +54,8 @@ export default function AgenticAnalysisView({
   loading,
   error,
   onRunAgent,
+  mode = "quick",
+  onModeChange,
 }) {
   const toolsUsed = Array.isArray(agentResult?.tools_used)
     ? agentResult.tools_used
@@ -82,6 +84,33 @@ export default function AgenticAnalysisView({
             label="Repository ZIP"
             compact
           />
+
+          <div className="agent-mode-selector">
+            <span className="field-label">Analysis Mode</span>
+            <div className="quick-chips" role="group" aria-label="Analysis mode">
+              <button
+                type="button"
+                className={`chip-button ${mode === "quick" ? "active" : ""}`}
+                aria-pressed={mode === "quick"}
+                onClick={() => onModeChange?.("quick")}
+              >
+                Quick Analysis · 1 Gemini call
+              </button>
+              <button
+                type="button"
+                className={`chip-button ${mode === "full" ? "active" : ""}`}
+                aria-pressed={mode === "full"}
+                onClick={() => onModeChange?.("full")}
+              >
+                Full Agentic Analysis
+              </button>
+            </div>
+            <p className="muted-copy">
+              {mode === "quick"
+                ? "Fast evidence-first report using static analysis, cached TF-IDF retrieval, and one Gemini generation request."
+                : "Deeper tool-driven investigation with a reduced remote-call budget."}
+            </p>
+          </div>
 
           <div>
             <label className="field-label" htmlFor="agent-goal-input">
@@ -117,7 +146,7 @@ export default function AgenticAnalysisView({
               disabled={loading || !file}
             >
               <BotIcon size={15} />{" "}
-              {loading ? "Agent Running..." : "Run Agentic Analysis"}
+              {loading ? "Analyzing..." : mode === "quick" ? "Run Quick Analysis" : "Run Full Agentic Analysis"}
             </button>
           </div>
         </form>
@@ -126,7 +155,7 @@ export default function AgenticAnalysisView({
           <div className="agent-progress-bar" role="status">
             <span className="spinner-dot" />
             <span>
-              CodeLens Agent is selecting tools and inspecting the repository...
+              {mode === "quick" ? "Collecting static and RAG evidence, then generating one AI report..." : "CodeLens Agent is selecting tools and inspecting the repository..."}
             </span>
           </div>
         )}
@@ -148,6 +177,10 @@ export default function AgenticAnalysisView({
             <div className="metric-pill">
               <span>Python Files Used</span>
               <strong>{agentResult.python_files_used ?? "—"}</strong>
+            </div>
+            <div className="metric-pill">
+              <span>Mode</span>
+              <strong>{agentResult.mode === "quick" ? "Quick Analysis" : "Full Agentic"}</strong>
             </div>
             <div className="metric-pill">
               <span>Tools Invoked</span>
@@ -205,6 +238,15 @@ export default function AgenticAnalysisView({
                     The agent responded directly without invoking repository tools.
                   </p>
                 </div>
+              )}
+
+              {agentResult.performance && (
+                <details className="evidence-drawer" open>
+                  <summary>Performance timings</summary>
+                  <div className="evidence-drawer-body">
+                    <DataValue value={agentResult.performance} />
+                  </div>
+                </details>
               )}
 
               <details className="evidence-drawer">
