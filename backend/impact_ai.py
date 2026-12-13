@@ -1,6 +1,7 @@
 
 import ast
 import json
+import time
 
 from gemini_client import generate_content_with_retry, get_model_name
 from rag_retriever import build_retrieval_index, retrieve_relevant_code
@@ -240,6 +241,7 @@ def generate_ai_impact_report(
     static_impact_report,
     retrieval_index=None,
     rag_top_k=5,
+    timing_stats=None,
 ):
     """
     Combine static analysis, direct source evidence, RAG retrieval,
@@ -278,12 +280,17 @@ def generate_ai_impact_report(
         f"tests, and potential change impact of {target_function}."
     )
 
+    rag_started = time.perf_counter()
     retrieved_chunks = retrieve_relevant_code(
         file_sources=file_sources,
         question=question,
         top_k=rag_top_k,
         retrieval_index=retrieval_index,
     )
+    if timing_stats is not None:
+        timing_stats["rag_query_seconds"] = round(
+            time.perf_counter() - rag_started, 4
+        )
 
     rag_evidence = [
         {
