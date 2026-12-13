@@ -32,14 +32,19 @@ def run_code_agent(file_sources, user_request):
     timings = {}
     tool_log = []
     cached_dependencies = None
-    retrieval_started = time.perf_counter()
-    retrieval_index = build_retrieval_index(file_sources)
-    timings["rag_index_build_seconds"] = round(time.perf_counter() - retrieval_started, 4)
+    retrieval_index = None
     retrieval_cache = {}
 
     def get_retrieval(question, top_k):
+        nonlocal retrieval_index
         key = (question.strip(), top_k)
         if key not in retrieval_cache:
+            if retrieval_index is None:
+                index_started = time.perf_counter()
+                retrieval_index = build_retrieval_index(file_sources)
+                timings["rag_index_build_seconds"] = round(
+                    time.perf_counter() - index_started, 4
+                )
             started = time.perf_counter()
             retrieval_cache[key] = retrieve_relevant_code(
                 file_sources=file_sources,
