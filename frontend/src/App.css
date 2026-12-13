@@ -2085,3 +2085,301 @@
     gap: 5px;
   }
 }
+
+
+/* =========================================================
+   Readability & visual polish pass — CodeLens UI
+   These overrides intentionally change presentation only.
+   ========================================================= */
+
+.ide-shell {
+  min-height: 100vh;
+  background:
+    radial-gradient(ellipse at 72% -18%, rgba(37, 99, 235, 0.10), transparent 42%),
+    var(--bg-canvas);
+}
+
+.ide-sidebar {
+  position: sticky;
+  top: 0;
+  height: 100vh;
+  width: 256px;
+  padding: 28px 18px 22px;
+  background: rgba(13, 18, 29, 0.96);
+}
+
+.ide-brand {
+  gap: 14px;
+  padding: 4px 8px 26px;
+  margin-bottom: 26px;
+}
+
+.ide-brand-mark {
+  width: 44px;
+  height: 44px;
+  border-radius: 12px;
+  font-size: 16px;
+}
+
+.ide-brand h2 { font-size: 20px; }
+.ide-brand p { font-size: 14px; }
+
+.sidebar-section-label {
+  font-size: 12.5px;
+  margin-bottom: 12px;
+}
+
+.ide-nav { gap: 8px; }
+
+.ide-nav-item {
+  min-height: 46px;
+  padding: 12px 14px;
+  gap: 13px;
+  border-radius: 10px;
+  font-size: 15.5px;
+}
+
+.ide-nav-icon svg { width: 19px; height: 19px; }
+
+.ide-sidebar-footer {
+  padding: 18px 12px 6px;
+}
+
+.ide-sidebar-footer strong { font-size: 14.5px; }
+
+.ide-topbar {
+  min-height: 100px;
+  padding: 20px clamp(24px, 3vw, 52px);
+  background: rgba(9, 13, 22, 0.92);
+  backdrop-filter: blur(14px);
+}
+
+.topbar-breadcrumb { font-size: 14px; margin-bottom: 6px; }
+.topbar-left h1 { font-size: clamp(28px, 2vw, 34px); }
+.topbar-user { font-size: 14.5px; }
+
+.ide-workspace {
+  max-width: 1920px;
+  padding: 34px clamp(24px, 3vw, 52px) 64px;
+}
+
+.view-stack { gap: 28px; }
+
+.panel {
+  padding: 28px 30px;
+  border-radius: 14px;
+  background: linear-gradient(145deg, rgba(20, 29, 45, 0.98), rgba(16, 24, 38, 0.98));
+  box-shadow: 0 12px 34px rgba(0, 0, 0, 0.12);
+}
+
+.panel h2 { font-size: 26px; }
+.panel h3 { font-size: 22px; }
+.panel h4 { font-size: 18px; }
+
+.eyebrow { font-size: 13px; letter-spacing: 0.09em; }
+.muted-copy { font-size: 16px; line-height: 1.72; }
+.body-copy { font-size: 16.5px; line-height: 1.75; }
+.muted-inline { font-size: 14px; }
+.sub-label { font-size: 13.5px; }
+
+.meta-chip,
+.status-pill { font-size: 14px; padding: 6px 12px; }
+
+.btn-primary,
+.btn-secondary,
+.btn-ghost {
+  min-height: 44px;
+  padding: 12px 19px;
+  border-radius: 9px;
+  font-size: 15.5px;
+}
+
+.btn-sm { min-height: 36px; padding: 8px 13px; font-size: 14px; }
+
+.field-label { font-size: 15px; }
+.text-input {
+  min-height: 46px;
+  padding: 12px 15px;
+  border-radius: 9px;
+  font-size: 16px;
+}
+textarea.text-input { min-height: 104px; }
+.compact-input { min-height: 40px; font-size: 14.5px; }
+
+.chip-button {
+  padding: 8px 12px;
+  border-radius: 8px;
+  font-size: 13.5px;
+}
+
+.dropzone {
+  padding: 28px;
+  border-radius: 12px;
+  background: rgba(9, 13, 22, 0.58);
+}
+.dropzone.compact { padding: 17px 19px; }
+.dropzone-icon { width: 48px; height: 48px; }
+.dropzone-text strong { font-size: 16px; }
+.dropzone-text span { font-size: 14px; }
+
+.overview-hero {
+  gap: 38px;
+  padding: clamp(30px, 3vw, 46px);
+  min-height: 270px;
+  background:
+    radial-gradient(ellipse at 12% 0%, rgba(59, 130, 246, 0.13), transparent 55%),
+    linear-gradient(145deg, #151f32, #111a2a);
+}
+.overview-hero-copy h2 {
+  max-width: 720px;
+  font-size: clamp(27px, 2.2vw, 34px);
+  line-height: 1.22;
+}
+.overview-hero-copy .muted-copy { max-width: 700px; font-size: 16.5px; }
+.overview-upload-box { gap: 16px; }
+
+.stats-grid-5 {
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 18px;
+}
+.stat-card-ide {
+  min-height: 148px;
+  padding: 22px 23px;
+  border-radius: 12px;
+  background: linear-gradient(155deg, #151f30, #111927);
+}
+.stat-card-head { font-size: 15px; }
+.stat-card-value { font-size: 32px; line-height: 1.2; }
+.stat-card-sub { font-size: 13.5px; line-height: 1.5; }
+
+.tools-grid-ide { gap: 18px; }
+.tool-card-ide {
+  padding: 22px;
+  border-radius: 12px;
+  background: linear-gradient(155deg, #151f30, #111927);
+  transition: transform 0.18s ease, border-color 0.18s ease, box-shadow 0.18s ease;
+}
+.tool-card-ide:hover {
+  transform: translateY(-3px);
+  border-color: var(--accent-border);
+  box-shadow: 0 14px 30px rgba(0, 0, 0, 0.18);
+}
+.tool-card-top { gap: 12px; }
+.tool-card-top h4 { font-size: 18px; }
+.tool-card-ide p { font-size: 15px; line-height: 1.65; }
+
+.metrics-strip { gap: 12px; }
+.metric-pill { padding: 13px 16px; border-radius: 10px; }
+.metric-pill span { font-size: 13px; }
+.metric-pill strong { font-size: 16px; }
+
+.ide-explorer-grid { gap: 18px; }
+.explorer-sidebar,
+.explorer-detail { border-radius: 12px; }
+.explorer-file-item {
+  min-height: 42px;
+  padding: 9px 11px;
+  font-size: 14.5px;
+}
+.explorer-file-name { font-size: 14.5px; }
+.detail-header { gap: 16px; }
+.symbol-row { padding: 14px 15px; }
+.symbol-row code { font-size: 15px; }
+
+.ide-table { font-size: 15px; }
+.ide-table th { font-size: 13.5px; padding: 14px 16px; }
+.ide-table td { padding: 14px 16px; }
+.code-block { border-radius: 11px; }
+.code-block-pre { font-size: 14.5px; line-height: 1.75; }
+
+.impact-graph-viewport { min-height: 420px; padding: 26px; }
+.impact-graph-toolbar { padding: 15px 18px; }
+.legend-pill { font-size: 14.5px; }
+
+.report-two-col { gap: 24px; }
+.report-column { gap: 20px; }
+.risk-card-ide { padding: 20px 22px; border-radius: 11px; }
+.risk-card-ide h4 { font-size: 18px; }
+.risk-desc { font-size: 16px; line-height: 1.7; }
+
+.chat-header { padding: 18px 24px; }
+.chat-header-title { font-size: 18px; }
+.chat-thread { padding: 28px; min-height: 440px; max-height: 720px; }
+.chat-empty-state { max-width: 720px; padding: 42px 20px; }
+.chat-empty-state h4 { font-size: 21px; }
+.chat-empty-state p,
+.chat-user p,
+.chat-answer-text { font-size: 16px; line-height: 1.75; }
+.chat-composer { padding: 20px 24px; }
+.chat-textarea { min-height: 60px; }
+.chat-send-btn { min-height: 56px; }
+
+.agent-workspace-grid { gap: 24px; }
+.trace-step-card { padding: 18px; border-radius: 11px; }
+.trace-step-top strong { font-size: 18px; }
+.trace-step-body p,
+.agent-goal-quote { font-size: 15px; line-height: 1.65; }
+.agent-answer-prose { font-size: 16px; line-height: 1.8; }
+
+.evidence-drawer summary,
+.raw-drawer summary { padding: 14px 17px; font-size: 15px; }
+.evidence-drawer-body,
+.raw-drawer > .data-object { padding: 16px 18px 18px; }
+.data-label { font-size: 14px; }
+.data-content { font-size: 15px; }
+.data-value { font-size: 14px; }
+
+button,
+input,
+textarea { transition: border-color 0.16s ease, background-color 0.16s ease, color 0.16s ease; }
+
+@media (min-width: 1600px) {
+  .ide-workspace { padding-left: 56px; padding-right: 56px; }
+  .view-stack { gap: 32px; }
+  .panel { padding: 32px 34px; }
+}
+
+@media (max-width: 1400px) {
+  .stats-grid-5 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .ide-workspace { padding: 28px 28px 52px; }
+}
+
+@media (max-width: 1100px) {
+  .ide-sidebar { width: 224px; padding-left: 13px; padding-right: 13px; }
+  .ide-topbar { padding-left: 24px; padding-right: 24px; }
+  .ide-workspace { padding-left: 24px; padding-right: 24px; }
+  .overview-hero { grid-template-columns: 1fr; }
+}
+
+@media (max-width: 900px) {
+  .ide-sidebar {
+    position: relative;
+    top: auto;
+    height: auto;
+    width: 100%;
+    padding: 18px;
+  }
+  .ide-brand { padding-bottom: 16px; margin-bottom: 16px; }
+  .ide-sidebar-footer { display: none; }
+  .ide-topbar { min-height: 82px; }
+  .ide-workspace { padding: 22px 18px 40px; }
+  .panel { padding: 22px; }
+  .stats-grid-5 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+@media (max-width: 620px) {
+  .ide-nav { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .ide-nav-item { min-height: 42px; padding: 10px; font-size: 14px; }
+  .ide-topbar { align-items: flex-start; flex-direction: column; gap: 10px; padding: 16px; }
+  .topbar-left h1 { font-size: 25px; }
+  .topbar-right { width: 100%; }
+  .ide-workspace { padding: 16px 12px 32px; }
+  .view-stack { gap: 18px; }
+  .panel { padding: 18px; }
+  .panel h2 { font-size: 23px; }
+  .panel h3 { font-size: 20px; }
+  .stats-grid-5 { grid-template-columns: 1fr; }
+  .stat-card-ide { min-height: 124px; }
+  .chat-thread { padding: 18px; }
+  .chat-composer { padding: 14px; }
+}
