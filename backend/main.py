@@ -1,6 +1,7 @@
 
 from fastapi import FastAPI, UploadFile, File, HTTPException
 import ast
+import json
 import io
 import zipfile
 from pathlib import PurePosixPath
@@ -647,11 +648,22 @@ async def quick_analyze(
 
         static_started = __import__("time").perf_counter()
         dependencies = analyze_dependencies(file_sources)
-        target = request.strip()
-        # For the standard change-impact prompt, extract the function identifier.
-        import re
-        match = re.search(r"([A-Za-z_]\\w*(?:\\.[A-Za-z_]\\w*)*)", target)
-        target_function = match.group(1) if match else target
+        # Resolve a target only when its name is actually present in the request.
+        request_lower = request.lower()
+        known_names = []
+        for name, definitions_for_name in dependencies.get("definitions", {}).items():
+            if any(item.get("type") == "function" for item in definitions_for_name):
+                known_names.append(name)
+                known_names.extend(
+                    item.get("qualified_name", "")
+                    for item in definitions_for_name
+                    if item.get("type") == "function"
+                )
+        matches = [
+            name for name in set(known_names)
+            if name and name.lower() in request_lower
+        ]
+        target_function = max(matches, key=len) if matches else request.strip()
         static_report = analyze_change_impact(dependencies, target_function)
         static_seconds = round(__import__("time").perf_counter() - static_started, 4)
 
