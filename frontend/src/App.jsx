@@ -76,6 +76,7 @@ function App() {
   const [agentResult, setAgentResult] = useState(null);
   const [agentLoading, setAgentLoading] = useState(false);
   const [agentError, setAgentError] = useState("");
+  const [agentMode, setAgentMode] = useState("quick");
 
   // Collect detected function/method names from the latest Repository Analysis
   // to offer quick-select chips in Change Impact and AI Impact Report.
@@ -372,7 +373,7 @@ function App() {
       });
 
       const response = await fetch(
-        `${API_BASE_URL}/agent/analyze?${query.toString()}`,
+        `${API_BASE_URL}/${agentMode === "quick" ? "quick-analyze" : "agent/analyze"}?${query.toString()}`,
         {
           method: "POST",
           body: formData,
@@ -597,6 +598,12 @@ function App() {
               loading={agentLoading}
               error={agentError}
               onRunAgent={handleAgentAnalysis}
+              mode={agentMode}
+              onModeChange={(mode) => {
+                setAgentMode(mode);
+                setAgentResult(null);
+                setAgentError("");
+              }}
             />
           )}
         </main>
