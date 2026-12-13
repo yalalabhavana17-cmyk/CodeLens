@@ -747,7 +747,7 @@ async def quick_analyze(
         "target_function": target_function,
         "agent_answer": summary,
         "tools_used": ["static_dependency_analysis"],
-        "tool_call_limit": 0,
+        "tool_call_limit": 1,
         "performance": {
             "static_analysis_seconds": static_seconds,
             "total_seconds": total_seconds,
