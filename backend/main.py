@@ -10,6 +10,7 @@ from codebase_qa import answer_codebase_question
 from impact_ai import generate_ai_impact_report
 from fastapi.middleware.cors import CORSMiddleware
 from agent import run_code_agent
+from rag_retriever import build_retrieval_index
 from gemini_client import GeminiError, sanitize_error_text
 import logging
 
@@ -588,6 +589,108 @@ async def analyze_impact_ai(
         "target_function": target_function,
         "impact_report": ai_report,
     }
+
+@app.post("/quick-analyze")
+async def quick_analyze(
+    request: str,
+    file: UploadFile = File(...),
+):
+    """Fast evidence-first analysis: static analysis, one RAG index, one Gemini call."""
+    started = __import__("time").perf_counter()
+
+    if not file.filename or not file.filename.lower().endswith(".zip"):
+        raise HTTPException(status_code=400, detail="Please upload a ZIP file.")
+
+    contents = await file.read(MAX_UPLOAD_SIZE + 1)
+    if len(contents) > MAX_UPLOAD_SIZE:
+        raise HTTPException(status_code=413, detail="ZIP file exceeds the 10 MB upload limit.")
+
+    file_sources = {}
+    total_source_size = 0
+    ignored_directories = {
+        ".git", ".venv", "venv", "__pycache__",
+        "node_modules", "build", "dist",
+    }
+
+    try:
+        with zipfile.ZipFile(io.BytesIO(contents)) as archive:
+            entries = [info for info in archive.infolist() if not info.is_dir()]
+            if len(entries) > MAX_FILES:
+                raise HTTPException(status_code=400, detail="ZIP contains too many files (maximum 500).")
+
+            for info in entries:
+                path = PurePosixPath(info.filename)
+                if path.is_absolute() or ".." in path.parts or "\\" in info.filename:
+                    continue
+                if any(part.lower() in ignored_directories for part in path.parts):
+                    continue
+                if path.suffix.lower() != ".py":
+                    continue
+                if info.file_size > MAX_SOURCE_SIZE:
+                    raise HTTPException(status_code=413, detail="A Python source file exceeds the size limit.")
+                total_source_size += info.file_size
+                if total_source_size > MAX_SOURCE_SIZE:
+                    raise HTTPException(status_code=413, detail="Total Python source exceeds the 5 MB limit.")
+                file_sources[info.filename] = archive.read(info).decode("utf-8", errors="replace")
+    except zipfile.BadZipFile:
+        raise HTTPException(status_code=400, detail="The uploaded file is not a valid ZIP archive.")
+
+    if not file_sources:
+        raise HTTPException(status_code=400, detail="No Python source files were found in the ZIP.")
+    if not request or not request.strip():
+        raise HTTPException(status_code=400, detail="Please provide an analysis request.")
+
+    try:
+        rag_started = __import__("time").perf_counter()
+        retrieval_index = build_retrieval_index(file_sources)
+        rag_index_seconds = round(__import__("time").perf_counter() - rag_started, 4)
+
+        static_started = __import__("time").perf_counter()
+        dependencies = analyze_dependencies(file_sources)
+        target = request.strip()
+        # For the standard change-impact prompt, extract the function identifier.
+        import re
+        match = re.search(r"([A-Za-z_]\\w*(?:\\.[A-Za-z_]\\w*)*)", target)
+        target_function = match.group(1) if match else target
+        static_report = analyze_change_impact(dependencies, target_function)
+        static_seconds = round(__import__("time").perf_counter() - static_started, 4)
+
+        gemini_started = __import__("time").perf_counter()
+        report = generate_ai_impact_report(
+            file_sources,
+            target_function,
+            static_report,
+            retrieval_index=retrieval_index,
+            rag_top_k=5,
+        )
+        gemini_seconds = round(__import__("time").perf_counter() - gemini_started, 4)
+    except GeminiError as error:
+        raise HTTPException(status_code=error.status_code, detail=error.user_message) from error
+    except Exception as error:
+        logger.exception("Quick analysis failed")
+        raise HTTPException(
+            status_code=502,
+            detail=f"Quick analysis failed: {type(error).__name__}: {sanitize_error_text(error)}",
+        ) from error
+
+    return {
+        "mode": "quick",
+        "repository": file.filename,
+        "python_files_used": len(file_sources),
+        "request": request,
+        "target_function": target_function,
+        "agent_answer": json.dumps(report, indent=2),
+        "tools_used": ["static_dependency_analysis", "cached_tfidf_rag", "single_gemini_generation"],
+        "tool_call_limit": 1,
+        "performance": {
+            "rag_index_build_seconds": rag_index_seconds,
+            "static_analysis_seconds": static_seconds,
+            "gemini_seconds": gemini_seconds,
+            "total_seconds": round(__import__("time").perf_counter() - started, 4),
+        },
+        "impact_report": report,
+    }
+
 
 @app.post("/agent/analyze")
 async def agent_analyze(
