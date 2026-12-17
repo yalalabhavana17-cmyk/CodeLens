@@ -19,7 +19,12 @@ class TestMutationExperimentWorkflow(unittest.TestCase):
             "def unrelated():\n"
             "    return 9\n"
         )
+        other_source = (
+            "def outside_file_function():\n"
+            "    return 5\n"
+        )
         (repo / "app.py").write_text(app_source, encoding="utf-8")
+        (repo / "other.py").write_text(other_source, encoding="utf-8")
         (repo / "tests" / "test_app.py").write_text(
             "import unittest\n"
             "from app import entry\n"
@@ -28,7 +33,7 @@ class TestMutationExperimentWorkflow(unittest.TestCase):
             "        self.assertEqual(entry(), 1)\n",
             encoding="utf-8",
         )
-        return repo, {"app.py": app_source}
+        return repo, {"app.py": app_source, "other.py": other_source}
 
     def test_runs_experiment_and_creates_pending_review_packet(self):
         with tempfile.TemporaryDirectory() as temp:
@@ -94,7 +99,7 @@ class TestMutationExperimentWorkflow(unittest.TestCase):
             graph = build_function_graph(analyze_dependencies(sources))
             target_id = next(
                 node["id"] for node in graph["nodes"]
-                if node["name"] == "entry"
+                if node["name"] == "outside_file_function"
             )
             with self.assertRaisesRegex(ValueError, "function in the mutated source file"):
                 run_reviewable_mutation_experiment(
