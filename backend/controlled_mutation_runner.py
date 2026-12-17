@@ -338,11 +338,12 @@ def run_controlled_mutation(
                 "impact_label_for_target": (
                     1 if valid and outcome == "test_regression_observed" else None
                 ),
-                "candidate_function_labels": "unknown_without_coverage_or_trace_attribution",
+                "candidate_function_labels": "unknown_until_reviewed_function_attribution",
                 "note": (
-                    "A changed test outcome is repository-level evidence. "
-                    "Do not assign that impact to individual candidate functions "
-                    "without coverage, execution traces, or reviewed attribution."
+                    "Coverage identifies functions executed by newly failing tests, "
+                    "not which function caused the failure. Candidate labels remain "
+                    "unknown until the changed function, execution evidence, and "
+                    "static context are reviewed together."
                 ),
             },
         }
