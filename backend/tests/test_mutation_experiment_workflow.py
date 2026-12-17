@@ -64,6 +64,50 @@ class TestMutationExperimentWorkflow(unittest.TestCase):
                     for item in result["review_packet"]["candidates"])
             )
 
+    def test_rejects_stale_source_snapshot(self):
+        with tempfile.TemporaryDirectory() as temp:
+            repo, sources = self._repository(temp)
+            (repo / "app.py").write_text(
+                sources["app.py"].replace("return 1", "return 3"),
+                encoding="utf-8",
+            )
+            graph = build_function_graph(analyze_dependencies(sources))
+            target_id = next(
+                node["id"] for node in graph["nodes"]
+                if node["name"] == "helper"
+            )
+            with self.assertRaisesRegex(ValueError, "does not match"):
+                run_reviewable_mutation_experiment(
+                    repo,
+                    sources,
+                    "app.py",
+                    "return 1",
+                    "return 2",
+                    repository_id="workflow-test-repo",
+                    experiment_id="mut-stale",
+                    target_node_id=target_id,
+                )
+
+    def test_target_node_must_belong_to_mutated_file(self):
+        with tempfile.TemporaryDirectory() as temp:
+            repo, sources = self._repository(temp)
+            graph = build_function_graph(analyze_dependencies(sources))
+            target_id = next(
+                node["id"] for node in graph["nodes"]
+                if node["name"] == "entry"
+            )
+            with self.assertRaisesRegex(ValueError, "function in the mutated source file"):
+                run_reviewable_mutation_experiment(
+                    repo,
+                    sources,
+                    "app.py",
+                    "return 1",
+                    "return 2",
+                    repository_id="workflow-test-repo",
+                    experiment_id="mut-wrong-target",
+                    target_node_id=target_id,
+                )
+
     def test_rejects_source_map_that_does_not_match_mutation_file(self):
         with tempfile.TemporaryDirectory() as temp:
             repo, sources = self._repository(temp)
