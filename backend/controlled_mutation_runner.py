@@ -137,6 +137,13 @@ def _run_unittest(repository_copy, test_start_dir, pattern, timeout_seconds):
     if root not in tests_path.parents or not tests_path.is_dir():
         raise ValueError("test_start_dir must identify a directory inside the repository.")
 
+    # Python 3.13 no longer treats namespace-package test directories as
+    # discoverable. Add a package marker only inside the disposable copy so
+    # ordinary test folders without __init__.py can still be discovered.
+    package_marker = tests_path / "__init__.py"
+    if not package_marker.exists():
+        package_marker.touch()
+
     command = [sys.executable, "-c", TRACE_RUNNER_SCRIPT]
     env = {
         key: value
