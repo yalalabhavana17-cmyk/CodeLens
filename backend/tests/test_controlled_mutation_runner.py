@@ -64,6 +64,10 @@ class TestControlledMutationRunner(unittest.TestCase):
         )
         self.assertEqual(len(result["comparison"]["newly_failing_tests"]), 1)
         self.assertEqual(
+            result["comparison"]["newly_failing_tests"],
+            ["tests.test_app.TestApp.test_calculate"],
+        )
+        self.assertEqual(
             result["labeling_guidance"]["impact_label_for_target"],
             1,
         )
