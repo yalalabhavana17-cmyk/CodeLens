@@ -5,6 +5,7 @@ arbitrary Python code and must only be run for repositories the operator trusts.
 """
 
 import ast
+import json
 import os
 import shutil
 import subprocess
