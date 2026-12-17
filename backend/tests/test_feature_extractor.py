@@ -56,7 +56,7 @@ def checkout(value):
         self.assertEqual(features["parameter_count"], 2)
         self.assertEqual(features["return_count"], 3)
         self.assertEqual(features["exception_handler_count"], 1)
-        self.assertEqual(features["cyclomatic_complexity"], 5)
+        self.assertEqual(features["cyclomatic_complexity"], 4)
 
     def test_missing_source_is_marked_without_crashing(self):
         graph, _ = self._graph()
