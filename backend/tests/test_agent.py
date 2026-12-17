@@ -109,9 +109,9 @@ class TestAgentWorkflowOptimization(unittest.TestCase):
         # Verify API response structure and tool trace.
         self.assertEqual(
             set(result.keys()),
-            {"request", "agent_answer", "tools_used", "tool_call_limit"},
+            {"request", "agent_answer", "tools_used", "tool_call_limit", "performance"},
         )
-        self.assertEqual(result["tool_call_limit"], 5)
+        self.assertEqual(result["tool_call_limit"], 3)
         self.assertEqual(
             result["tools_used"],
             [
@@ -161,7 +161,7 @@ class TestAgentWorkflowOptimization(unittest.TestCase):
         self.assertEqual(payload["repository"], "repo.zip")
         self.assertEqual(payload["python_files_used"], 2)
         self.assertEqual(payload["tools_used"], ["search_codebase"])
-        self.assertEqual(payload["tool_call_limit"], 5)
+        self.assertEqual(payload["tool_call_limit"], 3)
         self.assertIn("utils.py", payload["agent_answer"])
 
 
