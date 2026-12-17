@@ -80,7 +80,7 @@ class TestControlledMutationRunner(unittest.TestCase):
         )
         self.assertEqual(
             result["labeling_guidance"]["candidate_function_labels"],
-            "unknown_without_coverage_or_trace_attribution",
+            "unknown_until_reviewed_function_attribution",
         )
 
     def test_invalid_baseline_is_not_valid_experiment(self):
