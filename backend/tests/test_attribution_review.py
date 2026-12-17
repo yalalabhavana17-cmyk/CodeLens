@@ -1,0 +1,126 @@
+import unittest
+
+from attribution_review import (
+    adjudicate_candidate,
+    build_attribution_review,
+)
+from dependency_analyzer import analyze_dependencies
+from feature_extractor import extract_node_features
+from graph_builder import build_function_graph
+
+
+class TestAttributionReview(unittest.TestCase):
+    def _analysis(self):
+        sources = {
+            "app.py": (
+                "def entry():\n"
+                "    return helper()\n\n"
+                "def helper():\n"
+                "    return 1\n\n"
+                "def unrelated():\n"
+                "    return 2\n"
+            )
+        }
+        graph = build_function_graph(analyze_dependencies(sources))
+        features = extract_node_features(graph, sources)
+        by_name = {node["name"]: node["id"] for node in graph["nodes"]}
+        return graph, features, by_name
+
+    def _experiment(self, graph, target_id):
+        return {
+            "comparison": {
+                "valid_experiment": True,
+                "outcome": "test_regression_observed",
+                "newly_failing_tests": ["tests.test_app.TestApp.test_entry"],
+            },
+            "baseline": {"status": "completed"},
+            "mutant": {"status": "completed"},
+            "function_coverage_comparison": {
+                "functions_executed_by_newly_failing_tests": [
+                    node["id"] for node in graph["nodes"]
+                    if node["name"] == "helper"
+                ]
+            },
+        }
+
+    def test_review_packet_includes_all_candidates_and_keeps_labels_unknown(self):
+        graph, features, by_name = self._analysis()
+        packet = build_attribution_review(
+            self._experiment(graph, by_name["entry"]),
+            "repo-a", "mut-001", graph, by_name["entry"],
+        )
+        self.assertEqual(len(packet["candidates"]), len(graph["nodes"]) - 1)
+        helper = next(x for x in packet["candidates"]
+                      if x["candidate_node_id"] == by_name["helper"])
+        unrelated = next(x for x in packet["candidates"]
+                         if x["candidate_node_id"] == by_name["unrelated"])
+        self.assertTrue(helper["executed_by_newly_failing_test"])
+        self.assertFalse(unrelated["executed_by_newly_failing_test"])
+        self.assertIsNone(helper["impact_label"])
+        self.assertEqual(unrelated["review_status"], "pending")
+
+    def test_unexecuted_candidate_is_not_automatically_negative(self):
+        graph, features, by_name = self._analysis()
+        packet = build_attribution_review(
+            self._experiment(graph, by_name["entry"]),
+            "repo-a", "mut-001", graph, by_name["entry"],
+        )
+        with self.assertRaisesRegex(ValueError, "negative_observation_protocol"):
+            adjudicate_candidate(
+                packet, graph, features, by_name["unrelated"],
+                impact_label=0, reviewer="reviewer-1",
+                rationale="Not observed in this experiment.",
+                evidence={"reviewed": True},
+            )
+
+    def test_positive_label_requires_explicit_review_and_evidence(self):
+        graph, features, by_name = self._analysis()
+        packet = build_attribution_review(
+            self._experiment(graph, by_name["entry"]),
+            "repo-a", "mut-001", graph, by_name["entry"],
+        )
+        example = adjudicate_candidate(
+            packet, graph, features, by_name["helper"],
+            impact_label=1, reviewer="reviewer-1",
+            rationale="The changed helper return value caused this assertion to fail.",
+            evidence={"failed_assertion": "expected 2, observed 3"},
+        )
+        self.assertEqual(example["impact_label"], 1)
+        self.assertEqual(example["label_source"], "manual_review")
+        self.assertEqual(
+            packet["candidates"][0]["review_status"], "pending"
+        )
+
+    def test_negative_label_requires_explicit_protocol(self):
+        graph, features, by_name = self._analysis()
+        packet = build_attribution_review(
+            self._experiment(graph, by_name["entry"]),
+            "repo-a", "mut-001", graph, by_name["entry"],
+        )
+        example = adjudicate_candidate(
+            packet, graph, features, by_name["unrelated"],
+            impact_label=0, reviewer="reviewer-1",
+            rationale="Candidate was evaluated under the stated complete test protocol.",
+            evidence={"test_scope": "full unittest suite"},
+            negative_observation_protocol=(
+                "All repository tests passed in baseline and mutant runs; "
+                "the candidate was not executed by any test in the declared suite."
+            ),
+        )
+        self.assertEqual(example["impact_label"], 0)
+        self.assertIn(
+            "negative_observation_protocol", example["evidence"]
+        )
+
+    def test_rejects_invalid_experiment(self):
+        graph, features, by_name = self._analysis()
+        result = self._experiment(graph, by_name["entry"])
+        result["comparison"]["valid_experiment"] = False
+        with self.assertRaisesRegex(ValueError, "invalid or incomplete"):
+            build_attribution_review(
+                result, "repo-a", "mut-001", graph, by_name["entry"]
+            )
+
+
+if __name__ == "__main__":
+    unittest.main()
