@@ -205,7 +205,9 @@ def _run_unittest(repository_copy, test_start_dir, pattern, timeout_seconds):
 
 
 
-def _compare_function_coverage(baseline_coverage, mutant_coverage):
+def _compare_function_coverage(
+    baseline_coverage, mutant_coverage, newly_failing_tests=None
+):
     """Compare test-to-function execution maps; this is execution evidence, not causality."""
     baseline_map = baseline_coverage.get("executed_function_ids_by_test", {})
     mutant_map = mutant_coverage.get("executed_function_ids_by_test", {})
@@ -226,8 +228,21 @@ def _compare_function_coverage(baseline_coverage, mutant_coverage):
             "removed_function_ids": sorted(before - after),
         }
 
+    newly_failing_tests = set(newly_failing_tests or [])
+    functions_in_newly_failing_tests = set()
+    for test_id in newly_failing_tests:
+        functions_in_newly_failing_tests.update(
+            mutant_map.get(test_id, [])
+        )
+
     return {
         "per_test": per_test,
+        "functions_executed_by_newly_failing_tests": sorted(
+            functions_in_newly_failing_tests
+        ),
+        "newly_failing_test_ids_with_coverage": sorted(
+            newly_failing_tests & set(mutant_map)
+        ),
         "baseline_executed_function_ids": sorted(baseline_functions),
         "mutant_executed_function_ids": sorted(mutant_functions),
         "functions_executed_in_both": sorted(baseline_functions & mutant_functions),
@@ -309,6 +324,7 @@ def run_controlled_mutation(
             "function_coverage_comparison": _compare_function_coverage(
                 baseline.get("function_coverage", {}),
                 mutant.get("function_coverage", {}),
+                newly_failing,
             ),
             "comparison": {
                 "outcome": outcome,
