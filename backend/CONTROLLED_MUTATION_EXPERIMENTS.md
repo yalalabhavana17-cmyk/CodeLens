@@ -62,3 +62,20 @@ a negative label.
 A mutant that leaves tests passing does not prove no impact: test coverage may
 be incomplete. Keep such candidate labels unknown unless the experiment
 defines and satisfies a coverage-based negative-label criterion.
+
+
+## Per-test function execution coverage
+
+Each baseline and mutant test run now uses a subprocess runner with Python's built-in tracing API. For each unittest test ID, it records project function calls as stable identifiers:
+
+    relative_file.py::qualified_function_name::definition_line
+
+Nested-function names are normalized to match CodeLens graph-builder IDs. The returned result includes:
+- baseline.function_coverage.executed_function_ids_by_test
+- mutant.function_coverage.executed_function_ids_by_test
+- function_coverage_comparison.per_test
+- function_coverage_comparison.functions_executed_by_newly_failing_tests
+
+The last field is a shortlist of functions executed by tests that newly fail under the mutation. It is not a causal attribution: a test may execute many functions, and only some may contribute to the failure. Use this information with the changed-function identity, static dependency evidence, and manual review before assigning candidate labels.
+
+This first tracer captures Python function-call execution, not line or branch coverage. It may not capture native extension internals, subprocess activity, or code executed in other processes. It also uses the current Python unittest discovery workflow; pytest-specific collection and fixtures are not supported by this runner yet.
