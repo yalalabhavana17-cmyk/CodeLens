@@ -63,13 +63,21 @@ class TestControlledMutationRunner(unittest.TestCase):
             "test_regression_observed",
         )
         self.assertEqual(len(result["comparison"]["newly_failing_tests"]), 1)
-        self.assertIsNone(
-            result["labeling_guidance"]["candidate_function_labels"]
-            if False else None
+        self.assertEqual(
+            result["labeling_guidance"]["impact_label_for_target"],
+            1,
         )
-        self.assertIsNone(
-            result["labeling_guidance"]["impact_label_for_target"]
-        ) if result["comparison"]["outcome"] != "test_regression_observed" else None
+        coverage = result["function_coverage_comparison"]
+        self.assertTrue(
+            any(
+                item.endswith("app.py::calculate::1")
+                for item in coverage["functions_executed_by_newly_failing_tests"]
+            )
+        )
+        self.assertEqual(
+            coverage["newly_failing_test_ids_with_coverage"],
+            result["comparison"]["newly_failing_tests"],
+        )
         self.assertEqual(
             result["labeling_guidance"]["candidate_function_labels"],
             "unknown_without_coverage_or_trace_attribution",
