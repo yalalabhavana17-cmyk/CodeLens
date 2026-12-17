@@ -87,9 +87,18 @@ class TestAttributionReview(unittest.TestCase):
         )
         self.assertEqual(example["impact_label"], 1)
         self.assertEqual(example["label_source"], "manual_review")
-        self.assertEqual(
-            packet["candidates"][0]["review_status"], "pending"
+        reviewed_helper = next(
+            item for item in packet["candidates"]
+            if item["candidate_node_id"] == by_name["helper"]
         )
+        still_pending = next(
+            item for item in packet["candidates"]
+            if item["candidate_node_id"] == by_name["unrelated"]
+        )
+        self.assertEqual(reviewed_helper["review_status"], "adjudicated")
+        self.assertEqual(reviewed_helper["impact_label"], 1)
+        self.assertEqual(still_pending["review_status"], "pending")
+        self.assertIsNone(still_pending["impact_label"])
 
     def test_negative_label_requires_explicit_protocol(self):
         graph, features, by_name = self._analysis()
