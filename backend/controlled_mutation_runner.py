@@ -46,6 +46,7 @@ def _copy_repository(source_root, destination_root):
 
     # Reject symlinks instead of following them outside the repository.
     for current, dirs, files in os.walk(source_root, followlinks=False):
+        dirs[:] = [name for name in dirs if name not in IGNORED_DIRECTORIES]
         for name in dirs + files:
             item = Path(current) / name
             if item.is_symlink():
@@ -106,12 +107,15 @@ def _parse_unittest_output(output):
     errors = []
     for line in output.splitlines():
         stripped = line.strip()
-        if stripped.endswith(" ... ok"):
-            passed.append(stripped[:-5].strip())
-        elif stripped.endswith(" ... FAIL"):
-            failed.append(stripped[:-7].strip())
-        elif stripped.endswith(" ... ERROR"):
-            errors.append(stripped[:-8].strip())
+        if " ... " not in stripped:
+            continue
+        test_id, status = stripped.rsplit(" ... ", 1)
+        if status == "ok":
+            passed.append(test_id.strip())
+        elif status == "FAIL":
+            failed.append(test_id.strip())
+        elif status == "ERROR":
+            errors.append(test_id.strip())
     return {
         "passed_tests": passed,
         "failed_tests": failed,
