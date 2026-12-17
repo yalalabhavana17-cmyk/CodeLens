@@ -70,12 +70,31 @@ def run_reviewable_mutation_experiment(
             "old_text must occur exactly once in the supplied baseline source."
         )
 
+    repository_path = Path(repository_root).resolve()
+    if not repository_path.is_dir():
+        raise ValueError("repository_root must be an existing directory.")
+    mutated_source_path = (repository_path / normalized_file).resolve()
+    if repository_path not in mutated_source_path.parents:
+        raise ValueError("relative_file escapes repository_root.")
+    if not mutated_source_path.is_file():
+        raise ValueError("Mutation file does not exist in repository_root.")
+    actual_source = mutated_source_path.read_text(encoding="utf-8")
+    if actual_source != source_matches[0]:
+        raise ValueError(
+            "file_sources content does not match the repository's baseline file."
+        )
+
     dependencies = analyze_dependencies(file_sources)
     graph = build_function_graph(dependencies)
     feature_result = extract_node_features(graph, file_sources)
-    node_ids = {node["id"] for node in graph.get("nodes", [])}
-    if target_node_id not in node_ids:
+    nodes_by_id = {node["id"]: node for node in graph.get("nodes", [])}
+    if target_node_id not in nodes_by_id:
         raise ValueError("target_node_id does not exist in the analyzed function graph.")
+    target_file = str(nodes_by_id[target_node_id].get("file", "")).replace("\\", "/")
+    if target_file != normalized_file:
+        raise ValueError(
+            "target_node_id must identify a function in the mutated source file."
+        )
 
     source_hash = _source_snapshot_hash(file_sources)
     experiment = run_controlled_mutation(
