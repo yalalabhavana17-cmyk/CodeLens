@@ -123,27 +123,31 @@ def _parse_unittest_output(output):
     }
 
 
+
+TRACE_RUNNER_SCRIPT = "import json\nimport os\nimport sys\nimport unittest\nfrom pathlib import Path\n\nroot = Path(os.environ[\"CODELENS_TRACE_ROOT\"]).resolve()\nstart_dir = Path(os.environ[\"CODELENS_TRACE_START\"]).resolve()\npattern = os.environ[\"CODELENS_TRACE_PATTERN\"]\nexecuted_by_test = {}\ncurrent_test = None\ntest_functions = set()\n\nclass CoverageResult(unittest.TextTestResult):\n    def startTest(self, test):\n        global current_test, test_functions\n        current_test = test.id()\n        test_functions = set()\n        super().startTest(test)\n\n    def stopTest(self, test):\n        if current_test is not None:\n            executed_by_test[current_test] = sorted(test_functions)\n        super().stopTest(test)\n        globals()[\"current_test\"] = None\n\ndef tracer(frame, event, arg):\n    if event == \"call\" and current_test is not None:\n        code = frame.f_code\n        filename = Path(code.co_filename)\n        try:\n            relative = filename.resolve().relative_to(root).as_posix()\n        except (ValueError, OSError):\n            return tracer\n        # Keep project functions, not test functions or module-level code.\n        try:\n            filename.resolve().relative_to(start_dir)\n            is_test_code = True\n        except ValueError:\n            is_test_code = False\n        if not is_test_code and filename.suffix == \".py\":\n            qualified_name = getattr(code, \"co_qualname\", code.co_name)\n            if qualified_name != \"<module>\":\n                test_functions.add(\n                    f\"{relative}::{qualified_name}::{code.co_firstlineno}\"\n                )\n    return tracer\n\nsys.path.insert(0, str(root))\nloader = unittest.TestLoader()\nsuite = loader.discover(\n    start_dir=str(start_dir),\n    pattern=pattern,\n    top_level_dir=str(root),\n)\nrunner = unittest.TextTestRunner(stream=sys.stderr, verbosity=2, resultclass=CoverageResult)\nsys.settrace(tracer)\ntry:\n    result = runner.run(suite)\nfinally:\n    sys.settrace(None)\n\nprint(\"CODELENS_FUNCTION_COVERAGE=\" + json.dumps({\n    \"executed_function_ids_by_test\": executed_by_test,\n    \"tests_run\": result.testsRun,\n    \"failures\": len(result.failures),\n    \"errors\": len(result.errors),\n    \"successful\": result.wasSuccessful(),\n}, sort_keys=True))\nsys.exit(0 if result.wasSuccessful() else 1)\n"
+
+
 def _run_unittest(repository_copy, test_start_dir, pattern, timeout_seconds):
     start_path = Path(test_start_dir)
-    if start_path.is_absolute() or any(part == ".." for part in start_path.parts):
-        raise ValueError("test_start_dir must be repository-relative.")
+    if start_path.is_absolute() or any(part in {"..", ""} for part in start_path.parts):
+        raise ValueError("test_start_dir must be a safe repository-relative path.")
 
-    command = [
-        sys.executable,
-        "-m",
-        "unittest",
-        "discover",
-        "-s",
-        start_path.as_posix(),
-        "-p",
-        pattern,
-        "-v",
-    ]
+    root = Path(repository_copy).resolve()
+    tests_path = (root / start_path).resolve()
+    if root not in tests_path.parents or not tests_path.is_dir():
+        raise ValueError("test_start_dir must identify a directory inside the repository.")
+
+    command = [sys.executable, "-c", TRACE_RUNNER_SCRIPT]
     env = {
         key: value
         for key, value in os.environ.items()
         if key.upper() in WINDOWS_ENV_KEYS
     }
+    env.update({
+        "CODELENS_TRACE_ROOT": str(root),
+        "CODELENS_TRACE_START": str(tests_path),
+        "CODELENS_TRACE_PATTERN": pattern,
+    })
     try:
         completed = subprocess.run(
             command,
@@ -157,6 +161,14 @@ def _run_unittest(repository_copy, test_start_dir, pattern, timeout_seconds):
         )
         output = completed.stdout or ""
         parsed = _parse_unittest_output(output)
+        coverage = {}
+        marker = "CODELENS_FUNCTION_COVERAGE="
+        for line in output.splitlines():
+            if line.startswith(marker):
+                try:
+                    coverage = json.loads(line[len(marker):])
+                except json.JSONDecodeError:
+                    coverage = {}
         return {
             "status": "completed",
             "return_code": completed.returncode,
@@ -168,6 +180,7 @@ def _run_unittest(repository_copy, test_start_dir, pattern, timeout_seconds):
                 "errors": len(parsed["error_tests"]),
             },
             **parsed,
+            "function_coverage": coverage,
             "output_tail": output[-12000:],
             "command": command,
         }
@@ -184,9 +197,47 @@ def _run_unittest(repository_copy, test_start_dir, pattern, timeout_seconds):
             "passed_tests": [],
             "failed_tests": [],
             "error_tests": [],
+            "function_coverage": {},
             "output_tail": partial[-12000:],
             "command": command,
         }
+
+
+
+
+def _compare_function_coverage(baseline_coverage, mutant_coverage):
+    """Compare test-to-function execution maps; this is execution evidence, not causality."""
+    baseline_map = baseline_coverage.get("executed_function_ids_by_test", {})
+    mutant_map = mutant_coverage.get("executed_function_ids_by_test", {})
+    all_tests = sorted(set(baseline_map) | set(mutant_map))
+    per_test = {}
+    baseline_functions = set()
+    mutant_functions = set()
+
+    for test_id in all_tests:
+        before = set(baseline_map.get(test_id, []))
+        after = set(mutant_map.get(test_id, []))
+        baseline_functions.update(before)
+        mutant_functions.update(after)
+        per_test[test_id] = {
+            "baseline_function_ids": sorted(before),
+            "mutant_function_ids": sorted(after),
+            "added_function_ids": sorted(after - before),
+            "removed_function_ids": sorted(before - after),
+        }
+
+    return {
+        "per_test": per_test,
+        "baseline_executed_function_ids": sorted(baseline_functions),
+        "mutant_executed_function_ids": sorted(mutant_functions),
+        "functions_executed_in_both": sorted(baseline_functions & mutant_functions),
+        "functions_only_in_baseline": sorted(baseline_functions - mutant_functions),
+        "functions_only_in_mutant": sorted(mutant_functions - baseline_functions),
+        "note": (
+            "Execution indicates that a test ran a function; it does not by itself "
+            "prove that the function caused a test regression."
+        ),
+    }
 
 
 def run_controlled_mutation(
@@ -255,6 +306,10 @@ def run_controlled_mutation(
             "mutation": mutation,
             "baseline": baseline,
             "mutant": mutant,
+            "function_coverage_comparison": _compare_function_coverage(
+                baseline.get("function_coverage", {}),
+                mutant.get("function_coverage", {}),
+            ),
             "comparison": {
                 "outcome": outcome,
                 "valid_experiment": valid,
