@@ -10,7 +10,7 @@ from collections import Counter
 
 def _node_id(file_path, qualified_name, definition_line):
     """Return a stable ID that distinguishes duplicate function names."""
-    normalized_path = str(file_path).replace("\\\\", "/")
+    normalized_path = str(file_path).replace("\\", "/")
     return f"{normalized_path}::{qualified_name}::{int(definition_line)}"
 
 
