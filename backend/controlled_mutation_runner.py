@@ -111,12 +111,18 @@ def _parse_unittest_output(output):
         if " ... " not in stripped:
             continue
         test_id, status = stripped.rsplit(" ... ", 1)
+        test_id = test_id.strip()
+        # unittest's verbose runner prints both a short method name and the
+        # fully-qualified ID in parentheses. Coverage uses TestCase.id(), so
+        # normalize parsed outcomes to that same fully-qualified identifier.
+        if " (" in test_id and test_id.endswith(")"):
+            test_id = test_id.rsplit(" (", 1)[1][:-1]
         if status == "ok":
-            passed.append(test_id.strip())
+            passed.append(test_id)
         elif status == "FAIL":
-            failed.append(test_id.strip())
+            failed.append(test_id)
         elif status == "ERROR":
-            errors.append(test_id.strip())
+            errors.append(test_id)
     return {
         "passed_tests": passed,
         "failed_tests": failed,
