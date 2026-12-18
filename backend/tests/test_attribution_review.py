@@ -14,6 +14,8 @@ class TestAttributionReview(unittest.TestCase):
         sources = {
             "app.py": (
                 "def entry():\n"
+                "    return wrapper()\n\n"
+                "def wrapper():\n"
                 "    return helper()\n\n"
                 "def helper():\n"
                 "    return 1\n\n"
@@ -62,6 +64,11 @@ class TestAttributionReview(unittest.TestCase):
                          if x["candidate_node_id"] == by_name["unrelated"])
         self.assertTrue(entry["executed_by_newly_failing_test"])
         self.assertTrue(entry["static_bfs_reachable"])
+        wrapper = next(
+            x for x in packet["candidates"]
+            if x["candidate_node_id"] == by_name["wrapper"]
+        )
+        self.assertTrue(wrapper["static_bfs_reachable"])
         self.assertFalse(unrelated["static_bfs_reachable"])
         self.assertFalse(unrelated["executed_by_newly_failing_test"])
         self.assertIsNone(entry["impact_label"])
