@@ -1,6 +1,6 @@
 import unittest
 
-from feature_extractor import FEATURE_NAMES, extract_node_features
+from feature_extractor import FEATURE_NAMES, _is_api_endpoint, extract_node_features
 from graph_builder import build_function_graph
 
 
@@ -66,6 +66,11 @@ def checkout(value):
         self.assertTrue(
             all(row["source_available"] == 0 for row in result["nodes"])
         )
+
+    def test_recognizes_lowercase_route_decorator(self):
+        import ast
+        node = ast.parse('@app.get("/items")\\ndef list_items():\\n    return []\\n').body[0]
+        self.assertEqual(_is_api_endpoint(node), 1)
 
 
 if __name__ == "__main__":
