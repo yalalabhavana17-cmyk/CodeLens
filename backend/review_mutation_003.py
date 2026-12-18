@@ -188,7 +188,7 @@ def main():
 
     append_examples_jsonl(OUTPUT_PATH, [example])
     PACKET_PATH.write_text(
-        json.dumps(packet, indent=2, ensure_ascii=False) + "\\n",
+        json.dumps(packet, indent=2, ensure_ascii=False) + "\n",
         encoding="utf-8",
     )
 
