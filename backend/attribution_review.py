@@ -101,8 +101,9 @@ def build_attribution_review(
             },
             "executed_by_newly_failing_test": node_id in executed_ids,
             "static_bfs_reachable": any(
-                edge.get("source") == node_id and edge.get("target") == target_node_id
-                for edge in graph.get("reverse_edges", [])
+                edge.get("source") == node_id
+                and edge.get("target") == target_node_id
+                for edge in graph.get("call_edges", [])
             ),
             "review_status": "pending",
             "impact_label": None,
