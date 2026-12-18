@@ -17,9 +17,24 @@ def _node_lookup(graph):
 
 
 def _coverage_node_ids(function_ids, graph_nodes):
-    """Map stable tracer identifiers to graph IDs without name-based guessing."""
+    """Map runtime tracer IDs to AST graph IDs without name-based guessing.
+
+    Python's runtime qualname inserts the locals marker between a function
+    and nested functions. The AST graph omits that runtime marker, so normalize
+    only it while preserving the file path and definition line.
+    """
     known = set(graph_nodes)
-    return sorted(set(function_ids) & known)
+    matched = set()
+    for function_id in function_ids:
+        parts = str(function_id).rsplit("::", 2)
+        if len(parts) != 3:
+            continue
+        file_path, qualified_name, line = parts
+        normalized_name = qualified_name.replace(".<locals>.", ".")
+        normalized_id = f"{file_path}::{normalized_name}::{line}"
+        if normalized_id in known:
+            matched.add(normalized_id)
+    return sorted(matched)
 
 
 def _is_excluded_file(file_path, excluded_file_prefixes):
