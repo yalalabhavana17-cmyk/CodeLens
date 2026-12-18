@@ -15,12 +15,12 @@ REPOSITORY_ID = "codelens-local"
 RELATIVE_FILE = "impact_analyzer.py"
 
 OLD_TEXT = (
-    "            if caller is not None:\\n"
+    "            if caller is not None:\n"
     "                next_definition = {"
 )
 
 NEW_TEXT = (
-    "            if caller is not None and depth < 0:\\n"
+    "            if caller is not None and depth < 0:\n"
     "                next_definition = {"
 )
 
@@ -67,7 +67,7 @@ def main():
         node
         for node in graph["nodes"]
         if (
-            node["file"].replace("\\\\", "/") == RELATIVE_FILE
+            node["file"].replace("\\", "/") == RELATIVE_FILE
             and node["qualified_name"] == "analyze_change_impact"
         )
     ]
@@ -120,10 +120,10 @@ def main():
         ),
     )
 
-    print("\\nEXPERIMENT COMPARISON:")
+    print("\nEXPERIMENT COMPARISON:")
     print(json.dumps(result["experiment"]["comparison"], indent=2))
     print(
-        "\\nREVIEW PACKET CREATED:",
+        "\nREVIEW PACKET CREATED:",
         result["review_packet"] is not None,
     )
 
