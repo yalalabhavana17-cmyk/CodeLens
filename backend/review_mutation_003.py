@@ -46,6 +46,8 @@ def collect_python_sources():
     for path in ROOT.rglob("*.py"):
         if any(part in EXCLUDED_DIRECTORIES for part in path.parts):
             continue
+        if path.name == "review_mutation_003.py":
+            continue
         sources[path.relative_to(ROOT).as_posix()] = path.read_text(
             encoding="utf-8"
         )
@@ -124,7 +126,6 @@ def main():
 
     example = adjudicate_candidate(
         packet,
-        "codelens-local",
         graph,
         features,
         CANDIDATE_NODE_ID,
@@ -159,7 +160,7 @@ def main():
 
     append_examples_jsonl(OUTPUT_PATH, [example])
     PACKET_PATH.write_text(
-        json.dumps(packet, indent=2, ensure_ascii=False) + "\\n",
+        json.dumps(packet, indent=2, ensure_ascii=False) + "\n",
         encoding="utf-8",
     )
 
