@@ -69,7 +69,7 @@ def checkout(value):
 
     def test_recognizes_lowercase_route_decorator(self):
         import ast
-        node = ast.parse('@app.get("/items")\\ndef list_items():\\n    return []\\n').body[0]
+        node = ast.parse('@app.get("/items")\ndef list_items():\n    return []\n').body[0]
         self.assertEqual(_is_api_endpoint(node), 1)
 
 
