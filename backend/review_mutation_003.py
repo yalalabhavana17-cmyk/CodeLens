@@ -1,12 +1,16 @@
 """Apply the explicitly approved manual attribution for Mutation-003.
 
-This script does not infer labels. It verifies the recorded experiment evidence,
-rebuilds the graph/features from the same local source snapshot, and records
-one reviewer-approved positive pair.
+The packet may refer to an earlier committed source revision. This script
+locates that exact revision by reproducing the packet's source hash from Git
+history, then rebuilds graph/features from that historical source snapshot.
+It never substitutes current code or infers labels from coverage alone.
 """
 
 import hashlib
+import io
 import json
+import subprocess
+import tarfile
 from pathlib import Path
 
 from attribution_review import adjudicate_candidate
@@ -28,30 +32,10 @@ FAILING_TEST = (
 )
 REVIEWER_ID = "user-approved"
 
-
 EXCLUDED_DIRECTORIES = {
-    ".git",
-    ".venv",
-    "venv",
-    "__pycache__",
-    "node_modules",
-    "build",
-    "dist",
-    ".pytest_cache",
+    ".git", ".venv", "venv", "__pycache__", "node_modules",
+    "build", "dist", ".pytest_cache",
 }
-
-
-def collect_python_sources():
-    sources = {}
-    for path in ROOT.rglob("*.py"):
-        if any(part in EXCLUDED_DIRECTORIES for part in path.parts):
-            continue
-        if path.name == "review_mutation_003.py":
-            continue
-        sources[path.relative_to(ROOT).as_posix()] = path.read_text(
-            encoding="utf-8"
-        )
-    return sources
 
 
 def source_snapshot_hash(file_sources):
@@ -62,6 +46,57 @@ def source_snapshot_hash(file_sources):
         digest.update(source.encode("utf-8"))
         digest.update(bytes([0]))
     return digest.hexdigest()
+
+
+def _git(*args, cwd):
+    result = subprocess.run(
+        ["git", *args], cwd=cwd, check=True,
+        stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+    )
+    return result.stdout
+
+
+def _sources_from_archive(commit, repository_root, backend_relative):
+    archive = _git("archive", "--format=tar", commit, backend_relative,
+                   cwd=repository_root)
+    sources = {}
+    with tarfile.open(fileobj=io.BytesIO(archive), mode="r:") as bundle:
+        for member in bundle.getmembers():
+            if not member.isfile() or not member.name.endswith(".py"):
+                continue
+            relative = Path(member.name).relative_to(backend_relative)
+            if any(part in EXCLUDED_DIRECTORIES for part in relative.parts):
+                continue
+            if relative.name == "review_mutation_003.py":
+                continue
+            stream = bundle.extractfile(member)
+            if stream is None:
+                continue
+            sources[relative.as_posix()] = stream.read().decode("utf-8")
+    return sources
+
+
+def find_matching_committed_snapshot(expected_hash):
+    repository_root = Path(
+        _git("rev-parse", "--show-toplevel", cwd=ROOT).decode().strip()
+    )
+    backend_relative = ROOT.resolve().relative_to(repository_root).as_posix()
+    commits = _git(
+        "rev-list", "--all", "--", backend_relative, cwd=repository_root
+    ).decode().splitlines()
+
+    for commit in commits:
+        sources = _sources_from_archive(
+            commit, repository_root, backend_relative
+        )
+        if sources and source_snapshot_hash(sources) == expected_hash:
+            return commit, sources
+
+    raise ValueError(
+        "The packet's source hash was not found in committed Git history. "
+        "The experiment snapshot may have included uncommitted source files; "
+        "no label or dataset entry was written."
+    )
 
 
 def main():
@@ -93,22 +128,18 @@ def main():
     if candidate.get("static_bfs_reachable") is not True:
         raise ValueError("The candidate is not recorded as BFS-reachable.")
 
-    file_sources = collect_python_sources()
-    current_hash = source_snapshot_hash(file_sources)
     expected_hash = packet.get("source_snapshot_sha256")
-    if not expected_hash or current_hash != expected_hash:
-        raise ValueError(
-            "Local source snapshot does not match the experiment packet. "
-            "Do not adjudicate using a different repository revision."
-        )
+    if not expected_hash:
+        raise ValueError("The packet does not contain a source snapshot hash.")
 
+    commit, file_sources = find_matching_committed_snapshot(expected_hash)
     graph = build_function_graph(analyze_dependencies(file_sources))
     features = extract_node_features(graph, file_sources)
     graph_node_ids = {node["id"] for node in graph.get("nodes", [])}
     if TARGET_NODE_ID not in graph_node_ids:
-        raise ValueError("Target node is absent from the reconstructed graph.")
+        raise ValueError("Target node is absent from the matched historical graph.")
     if CANDIDATE_NODE_ID not in graph_node_ids:
-        raise ValueError("Candidate node is absent from the reconstructed graph.")
+        raise ValueError("Candidate node is absent from the matched historical graph.")
 
     if OUTPUT_PATH.exists():
         existing = load_examples_jsonl(OUTPUT_PATH)
@@ -125,12 +156,8 @@ def main():
             )
 
     example = adjudicate_candidate(
-        packet,
-        graph,
-        features,
-        CANDIDATE_NODE_ID,
-        impact_label=1,
-        reviewer=REVIEWER_ID,
+        packet, graph, features, CANDIDATE_NODE_ID,
+        impact_label=1, reviewer=REVIEWER_ID,
         rationale=(
             "The controlled mutant disables enqueueing caller definitions "
             "for further BFS traversal. The baseline passes, while this mutant "
@@ -155,17 +182,19 @@ def main():
                 "through create_impact_report; execution coverage alone was "
                 "not used as the label basis."
             ),
+            "source_snapshot_commit": commit,
         },
     )
 
     append_examples_jsonl(OUTPUT_PATH, [example])
     PACKET_PATH.write_text(
-        json.dumps(packet, indent=2, ensure_ascii=False) + "\n",
+        json.dumps(packet, indent=2, ensure_ascii=False) + "\\n",
         encoding="utf-8",
     )
 
     print("MANUAL REVIEW: completed")
     print("EXPERIMENT: mutation-003")
+    print("SOURCE SNAPSHOT COMMIT:", commit)
     print("CANDIDATE:", CANDIDATE_NODE_ID)
     print("IMPACT LABEL:", example["impact_label"])
     print("LABEL SOURCE:", example["label_source"])
