@@ -121,6 +121,59 @@ class TestAttributionReview(unittest.TestCase):
             "negative_observation_protocol", example["evidence"]
         )
 
+    def test_excludes_test_functions_and_reports_target_execution(self):
+        sources = {
+            "app.py": (
+                "def entry():\n"
+                "    return helper()\n\n"
+                "def helper():\n"
+                "    return 1\n"
+            ),
+            "tests/test_app.py": (
+                "from app import entry\n"
+                "def test_entry():\n"
+                "    return entry()\n"
+            ),
+        }
+        graph = build_function_graph(analyze_dependencies(sources))
+        by_name = {
+            node["name"]: node["id"]
+            for node in graph["nodes"]
+        }
+        test_node = next(
+            node for node in graph["nodes"]
+            if node["file"] == "tests/test_app.py"
+        )
+        experiment = self._experiment(graph, by_name["entry"])
+        experiment["function_coverage_comparison"][
+            "functions_executed_by_newly_failing_tests"
+        ] = [
+            by_name["entry"],
+            by_name["helper"],
+            test_node["id"],
+        ]
+
+        packet = build_attribution_review(
+            experiment,
+            "repo-a",
+            "mut-002",
+            graph,
+            by_name["entry"],
+            excluded_file_prefixes=("tests",),
+        )
+
+        self.assertTrue(packet["target_executed_by_newly_failing_test"])
+        self.assertEqual(packet["excluded_candidate_file_prefixes"], ["tests"])
+        self.assertTrue(all(
+            not item["candidate"]["file"].startswith("tests/")
+            for item in packet["candidates"]
+        ))
+        helper = next(
+            item for item in packet["candidates"]
+            if item["candidate_node_id"] == by_name["helper"]
+        )
+        self.assertTrue(helper["executed_by_newly_failing_test"])
+
     def test_rejects_invalid_experiment(self):
         graph, features, by_name = self._analysis()
         result = self._experiment(graph, by_name["entry"])
