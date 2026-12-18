@@ -174,6 +174,49 @@ class TestAttributionReview(unittest.TestCase):
         )
         self.assertTrue(helper["executed_by_newly_failing_test"])
 
+    def test_maps_nested_runtime_qualname_to_ast_graph_node(self):
+        sources = {
+            "app.py": (
+                "def entry():\n"
+                "    return wrapper()\n\n"
+                "def wrapper():\n"
+                "    def nested():\n"
+                "        return helper()\n"
+                "    return nested()\n\n"
+                "def helper():\n"
+                "    return 1\n"
+            )
+        }
+        graph = build_function_graph(analyze_dependencies(sources))
+        by_name = {
+            node["name"]: node["id"]
+            for node in graph["nodes"]
+        }
+        nested_node = next(
+            node for node in graph["nodes"]
+            if node["qualified_name"] == "wrapper.nested"
+        )
+        experiment = self._experiment(graph, by_name["helper"])
+        experiment["function_coverage_comparison"][
+            "functions_executed_by_newly_failing_tests"
+        ] = [
+            "app.py::wrapper.<locals>.nested::5"
+        ]
+
+        packet = build_attribution_review(
+            experiment,
+            "repo-a",
+            "mut-nested",
+            graph,
+            by_name["helper"],
+        )
+
+        nested_candidate = next(
+            item for item in packet["candidates"]
+            if item["candidate_node_id"] == nested_node["id"]
+        )
+        self.assertTrue(nested_candidate["executed_by_newly_failing_test"])
+
     def test_rejects_invalid_experiment(self):
         graph, features, by_name = self._analysis()
         result = self._experiment(graph, by_name["entry"])
