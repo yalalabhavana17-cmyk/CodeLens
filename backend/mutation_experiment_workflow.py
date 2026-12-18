@@ -128,6 +128,7 @@ def run_reviewable_mutation_experiment(
             experiment_id,
             graph,
             target_node_id,
+            excluded_file_prefixes=(test_start_dir,),
         )
         review_packet["source_snapshot_sha256"] = source_hash
         review_packet["mutation"] = {
