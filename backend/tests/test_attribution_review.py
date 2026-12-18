@@ -45,26 +45,26 @@ class TestAttributionReview(unittest.TestCase):
 
     def test_review_packet_includes_all_candidates_and_keeps_labels_unknown(self):
         graph, features, by_name = self._analysis()
+        # entry() calls helper(), so helper is the target and entry is its
+        # statically confirmed caller.
+        experiment = self._experiment(graph, by_name["helper"])
+        experiment["function_coverage_comparison"][
+            "functions_executed_by_newly_failing_tests"
+        ] = [by_name["entry"], by_name["helper"]]
         packet = build_attribution_review(
-            self._experiment(graph, by_name["entry"]),
-            "repo-a", "mut-001", graph, by_name["entry"],
+            experiment,
+            "repo-a", "mut-001", graph, by_name["helper"],
         )
         self.assertEqual(len(packet["candidates"]), len(graph["nodes"]) - 1)
-        helper = next(x for x in packet["candidates"]
-                      if x["candidate_node_id"] == by_name["helper"])
+        entry = next(x for x in packet["candidates"]
+                     if x["candidate_node_id"] == by_name["entry"])
         unrelated = next(x for x in packet["candidates"]
                          if x["candidate_node_id"] == by_name["unrelated"])
-        self.assertTrue(helper["executed_by_newly_failing_test"])
-        self.assertTrue(helper["static_bfs_reachable"])
-        self.assertTrue(
-            next(
-                item for item in packet["candidates"]
-                if item["candidate_node_id"] == by_name["entry"]
-            )["static_bfs_reachable"]
-        )
+        self.assertTrue(entry["executed_by_newly_failing_test"])
+        self.assertTrue(entry["static_bfs_reachable"])
         self.assertFalse(unrelated["static_bfs_reachable"])
         self.assertFalse(unrelated["executed_by_newly_failing_test"])
-        self.assertIsNone(helper["impact_label"])
+        self.assertIsNone(entry["impact_label"])
         self.assertEqual(unrelated["review_status"], "pending")
 
     def test_unexecuted_candidate_is_not_automatically_negative(self):
