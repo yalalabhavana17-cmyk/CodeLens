@@ -7,8 +7,8 @@ class TestRagRetriever(unittest.TestCase):
     def test_respects_top_k_limit(self):
         sources = {
             "app.py": (
-                "def alpha_token():\\n    return alpha_token_helper()\\n\\n"
-                "def alpha_token_helper():\\n    return alpha_token()\\n"
+                "def alpha_token():\n    return alpha_token_helper()\n\n"
+                "def alpha_token_helper():\n    return alpha_token()\n"
             )
         }
         index = build_retrieval_index(sources)
@@ -18,9 +18,9 @@ class TestRagRetriever(unittest.TestCase):
     def test_function_chunk_starts_at_decorator(self):
         sources = {
             "routes.py": (
-                '@router.get("/items")\\n'
-                "def list_items():\\n"
-                "    return []\\n"
+                '@router.get("/items")\n'
+                "def list_items():\n"
+                "    return []\n"
             )
         }
         chunks = chunk_python_code(sources)
