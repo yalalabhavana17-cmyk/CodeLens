@@ -22,17 +22,32 @@ def _coverage_node_ids(function_ids, graph_nodes):
     return sorted(set(function_ids) & known)
 
 
+def _is_excluded_file(file_path, excluded_file_prefixes):
+    normalized = str(file_path or "").replace("\\", "/").strip("/")
+    for prefix in excluded_file_prefixes:
+        normalized_prefix = str(prefix).replace("\\", "/").strip("/")
+        if normalized_prefix and (
+            normalized == normalized_prefix
+            or normalized.startswith(normalized_prefix + "/")
+        ):
+            return True
+    return False
+
+
 def build_attribution_review(
     experiment_result,
     repository_id,
     experiment_id,
     graph,
     target_node_id,
+    *,
+    excluded_file_prefixes=(),
 ):
-    """Build a pending review packet for every non-target function.
+    """Build a pending review packet for non-target, non-excluded functions.
 
-    Candidates outside BFS are retained. Coverage flags indicate execution by
-    newly failing tests; they do not assert that a candidate caused the failure.
+    Candidates outside BFS are retained. Test files can be excluded from the
+    prediction candidate pool while their execution still traces production
+    functions. Coverage flags indicate execution, not causality.
     """
     comparison = experiment_result.get("comparison", {})
     baseline = experiment_result.get("baseline", {})
@@ -55,9 +70,12 @@ def build_attribution_review(
     if not newly_failing_tests:
         raise ValueError("Regression outcome has no newly failing test identifiers.")
 
+    excluded_prefixes = tuple(excluded_file_prefixes or ())
     candidates = []
     for node_id, node in sorted(nodes.items()):
         if node_id == target_node_id:
+            continue
+        if _is_excluded_file(node.get("file"), excluded_prefixes):
             continue
         candidates.append({
             "candidate_node_id": node_id,
@@ -83,12 +101,16 @@ def build_attribution_review(
         "repository_id": str(repository_id),
         "experiment_id": str(experiment_id),
         "target_node_id": target_node_id,
+        "target_executed_by_newly_failing_test": target_node_id in executed_ids,
+        "excluded_candidate_file_prefixes": list(excluded_prefixes),
         "experiment_outcome": comparison["outcome"],
         "newly_failing_tests": newly_failing_tests,
         "coverage_note": (
             "Execution is not causality. A function visited by a failing test "
             "must not be labeled positive without reviewer attribution. "
-            "Unexecuted candidates remain unknown, not negative."
+            "Unexecuted candidates remain unknown, not negative. The changed "
+            "target's execution is reported separately; test-file functions "
+            "are excluded from the prediction candidate pool."
         ),
         "candidates": candidates,
     }
