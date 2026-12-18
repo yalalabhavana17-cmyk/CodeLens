@@ -55,6 +55,14 @@ class TestAttributionReview(unittest.TestCase):
         unrelated = next(x for x in packet["candidates"]
                          if x["candidate_node_id"] == by_name["unrelated"])
         self.assertTrue(helper["executed_by_newly_failing_test"])
+        self.assertTrue(helper["static_bfs_reachable"])
+        self.assertTrue(
+            next(
+                item for item in packet["candidates"]
+                if item["candidate_node_id"] == by_name["entry"]
+            )["static_bfs_reachable"]
+        )
+        self.assertFalse(unrelated["static_bfs_reachable"])
         self.assertFalse(unrelated["executed_by_newly_failing_test"])
         self.assertIsNone(helper["impact_label"])
         self.assertEqual(unrelated["review_status"], "pending")
