@@ -84,6 +84,19 @@ def _sources_from_archive(commit, repository_root, backend_relative):
     return sources
 
 
+def _sources_from_working_tree():
+    """Rebuild the same collected source map, excluding this post-run reviewer."""
+    sources = {}
+    for path in ROOT.rglob("*.py"):
+        if any(part in EXCLUDED_DIRECTORIES for part in path.parts):
+            continue
+        if path.name == "review_reproduced_mutation_003.py":
+            continue
+        relative = path.relative_to(ROOT).as_posix()
+        sources[relative] = path.read_text(encoding="utf-8")
+    return sources
+
+
 def find_matching_committed_snapshot(expected_hash):
     repository_root = Path(
         _git("rev-parse", "--show-toplevel", cwd=ROOT).decode().strip()
@@ -139,7 +152,17 @@ def main():
     if not expected_hash:
         raise ValueError("The packet has no source snapshot hash.")
 
-    commit, file_sources = find_matching_committed_snapshot(expected_hash)
+    # The experiment was run from the committed working tree before this
+    # reviewer file existed. Recreate its exact collector input first; this
+    # still requires a full SHA256 match before any label or dataset write.
+    file_sources = _sources_from_working_tree()
+    actual_hash = source_snapshot_hash(file_sources)
+    if actual_hash != expected_hash:
+        # Fall back to committed history only when the live source map differs.
+        commit, file_sources = find_matching_committed_snapshot(expected_hash)
+    else:
+        commit = _git("rev-parse", "HEAD", cwd=ROOT).decode().strip()
+
     graph = build_function_graph(analyze_dependencies(file_sources))
     features = extract_node_features(graph, file_sources)
     graph_node_ids = {node["id"] for node in graph.get("nodes", [])}
