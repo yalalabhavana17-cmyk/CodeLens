@@ -49,6 +49,25 @@ def _is_excluded_file(file_path, excluded_file_prefixes):
     return False
 
 
+def _static_bfs_caller_ids(graph, target_node_id):
+    """Return all direct and transitive callers reachable from the target."""
+    reverse_edges = graph.get("reverse_edges", [])
+    reachable = set()
+    pending = [target_node_id]
+
+    while pending:
+        current_id = pending.pop(0)
+        for edge in reverse_edges:
+            if edge.get("source") != current_id:
+                continue
+            caller_id = edge.get("target")
+            if caller_id and caller_id not in reachable:
+                reachable.add(caller_id)
+                pending.append(caller_id)
+
+    return reachable
+
+
 def build_attribution_review(
     experiment_result,
     repository_id,
@@ -86,6 +105,7 @@ def build_attribution_review(
         raise ValueError("Regression outcome has no newly failing test identifiers.")
 
     excluded_prefixes = tuple(excluded_file_prefixes or ())
+    static_bfs_callers = _static_bfs_caller_ids(graph, target_node_id)
     candidates = []
     for node_id, node in sorted(nodes.items()):
         if node_id == target_node_id:
@@ -100,11 +120,7 @@ def build_attribution_review(
                 "line": node.get("line"),
             },
             "executed_by_newly_failing_test": node_id in executed_ids,
-            "static_bfs_reachable": any(
-                edge.get("source") == node_id
-                and edge.get("target") == target_node_id
-                for edge in graph.get("call_edges", [])
-            ),
+            "static_bfs_reachable": node_id in static_bfs_callers,
             "review_status": "pending",
             "impact_label": None,
             "reviewer": None,
