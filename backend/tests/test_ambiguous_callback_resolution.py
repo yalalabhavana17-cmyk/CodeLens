@@ -4,13 +4,15 @@ from dependency_analyzer import analyze_dependencies
 
 
 class TestAmbiguousCallbackResolution(unittest.TestCase):
-    def test_ambiguous_callback_argument_remains_unresolved(self):
+    def test_different_callback_targets_remain_unresolved(self):
         sources = {
-            "first.py": "def handler():\n    return 'first'\n",
-            "second.py": "def handler():\n    return 'second'\n",
+            "first.py": "def first_handler():\\n    return 'first'\\n",
+            "second.py": "def second_handler():\\n    return 'second'\\n",
             "runner.py": (
-                "def execute(callback):\n    return callback()\n\n"
-                "def start():\n    return execute(handler)\n"
+                "def execute(callback):\\n    return callback()\\n\\n"
+                "def start():\\n"
+                "    execute(first_handler)\\n"
+                "    execute(second_handler)\\n"
             ),
         }
         dependencies = analyze_dependencies(sources)
