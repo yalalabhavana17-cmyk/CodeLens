@@ -79,3 +79,16 @@ summary:focus-visible {
   outline: 2px solid var(--accent-bright);
   outline-offset: 2px;
 }
+
+
+/* GATv2 function dependency graph */
+.dependency-graph-layout { display: flex; flex-direction: column; gap: 12px; }
+.dependency-graph-scroll { width: 100%; overflow: auto; border: 1px solid var(--border, #334155); border-radius: 12px; background: var(--panel, rgba(15,23,42,.24)); padding: 10px; }
+.dependency-graph-svg { display: block; max-width: none; }
+.dependency-graph-legend { display: flex; flex-wrap: wrap; gap: 16px; color: var(--text-secondary, #aab7c8); font-size: 12px; }
+.dependency-graph-legend span { display: inline-flex; align-items: center; gap: 7px; }
+.dependency-graph-legend i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; }
+.dependency-legend-target { background: rgba(59,130,246,.28); border: 1px solid #3b82f6; }
+.dependency-legend-node { background: var(--panel-raised, #202b3b); border: 1px solid var(--border, #64748b); }
+.dependency-node-details { display: flex; flex-wrap: wrap; gap: 8px 18px; align-items: center; padding: 12px 14px; border-radius: 10px; background: var(--panel-raised, rgba(100,116,139,.12)); font-size: 12px; }
+.dependency-node-details span { color: var(--text-secondary, #aab7c8); }
