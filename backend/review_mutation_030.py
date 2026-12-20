@@ -50,7 +50,9 @@ def collect_verified_sources():
     for path in ROOT.rglob("*.py"):
         if any(part in EXCLUDED_DIRECTORIES for part in path.parts):
             continue
-        if path.name == "review_mutation_030.py":
+        # Reviewer scripts are created after their experiment snapshot and
+        # must not alter the source-snapshot hash being verified.
+        if path.name.startswith("review_mutation_"):
             continue
         sources[path.relative_to(ROOT).as_posix()] = path.read_text(
             encoding="utf-8"
