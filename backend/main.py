@@ -995,10 +995,31 @@ async def analyze_gatv2_preview(
             "file": target_node["file"],
             "line": target_node["line"],
             "node_index": target_index,
+            "node_id": target_node["id"],
         },
         "graph": {
             **graph["statistics"],
             **gat_inputs["statistics"],
+            "nodes": [
+                {
+                    "id": node["id"],
+                    "name": node["name"],
+                    "qualified_name": node["qualified_name"],
+                    "file": node["file"],
+                    "line": node["line"],
+                    "fan_in": node["fan_in"],
+                    "fan_out": node["fan_out"],
+                }
+                for node in graph["nodes"]
+            ],
+            "edges": [
+                {
+                    "source": edge["source"],
+                    "target": edge["target"],
+                    "evidence": edge["evidence"],
+                }
+                for edge in graph["call_edges"]
+            ],
         },
         "features": {
             "names": gat_inputs["feature_names"],
