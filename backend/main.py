@@ -7,6 +7,9 @@ import io
 import zipfile
 from pathlib import PurePosixPath
 from impact_analyzer import analyze_change_impact
+from graph_builder import build_function_graph
+from feature_extractor import extract_node_features
+from graph_tensor_adapter import build_gat_inputs, to_pyg_data
 from dependency_analyzer import analyze_dependencies
 from codebase_qa import answer_codebase_question
 from impact_ai import generate_ai_impact_report
@@ -872,4 +875,150 @@ async def agent_analyze(
         "repository": file.filename,
         "python_files_used": len(file_sources),
         **result,
+    }
+
+
+
+@app.post("/analyze-gatv2-preview")
+async def analyze_gatv2_preview(
+    target_function: str,
+    file: UploadFile = File(...),
+):
+    """Run an explicitly untrained GATv2 forward-pass demonstration.
+
+    This endpoint demonstrates the graph -> features -> PyG -> GATv2
+    integration. It intentionally does not present random, untrained logits
+    as impact predictions.
+    """
+    if not file.filename or not file.filename.lower().endswith(".zip"):
+        raise HTTPException(status_code=400, detail="Please upload a ZIP file.")
+
+    contents = await file.read(MAX_UPLOAD_SIZE + 1)
+    if len(contents) > MAX_UPLOAD_SIZE:
+        raise HTTPException(status_code=413, detail="ZIP file exceeds the 10 MB upload limit.")
+
+    file_sources = {}
+    total_source_size = 0
+    ignored_directories = {
+        ".git", ".venv", "venv", "__pycache__",
+        "node_modules", "build", "dist",
+    }
+
+    try:
+        with zipfile.ZipFile(io.BytesIO(contents)) as archive:
+            entries = [info for info in archive.infolist() if not info.is_dir()]
+            if len(entries) > MAX_FILES:
+                raise HTTPException(status_code=400, detail="ZIP contains too many files (maximum 500).")
+
+            for info in entries:
+                path = PurePosixPath(info.filename)
+                if path.is_absolute() or ".." in path.parts or "\\" in info.filename:
+                    continue
+                if any(part.lower() in ignored_directories for part in path.parts):
+                    continue
+                if path.suffix.lower() != ".py":
+                    continue
+                if info.file_size > MAX_SOURCE_SIZE:
+                    raise HTTPException(status_code=413, detail="A Python source file exceeds the size limit.")
+                total_source_size += info.file_size
+                if total_source_size > MAX_SOURCE_SIZE:
+                    raise HTTPException(status_code=413, detail="Total Python source exceeds the 5 MB limit.")
+                file_sources[info.filename] = archive.read(info).decode("utf-8", errors="replace")
+    except zipfile.BadZipFile:
+        raise HTTPException(status_code=400, detail="The uploaded file is not a valid ZIP archive.")
+
+    if not file_sources:
+        raise HTTPException(status_code=400, detail="No Python source files were found in the ZIP.")
+
+    dependencies = analyze_dependencies(file_sources)
+    graph = build_function_graph(dependencies)
+    if not graph.get("nodes"):
+        raise HTTPException(status_code=422, detail="No function nodes were found to build a GATv2 graph.")
+
+    feature_result = extract_node_features(graph, file_sources)
+    gat_inputs = build_gat_inputs(graph, feature_result)
+
+    target_matches = [
+        node for node in graph["nodes"]
+        if target_function in {
+            node.get("name"),
+            node.get("qualified_name"),
+            node.get("id"),
+        }
+    ]
+    if not target_matches:
+        raise HTTPException(
+            status_code=404,
+            detail=f"Target function '{target_function}' was not found in the function graph. Use its function or qualified name.",
+        )
+    if len(target_matches) > 1:
+        choices = [node["qualified_name"] for node in target_matches]
+        raise HTTPException(
+            status_code=409,
+            detail={"message": "Target name is ambiguous; use a qualified function name.", "matches": choices},
+        )
+
+    target_node = target_matches[0]
+    target_index = graph["node_index"][target_node["id"]]
+    candidate_indices = [
+        index for index, node in enumerate(graph["nodes"])
+        if index != target_index
+    ]
+
+    try:
+        import torch
+        from gat_model import CodeLensGATv2
+
+        data = to_pyg_data(gat_inputs)
+        model = CodeLensGATv2(input_dim=len(gat_inputs["feature_names"]))
+        model.eval()
+        with torch.no_grad():
+            output = model(data, target_index, candidate_indices)
+    except ImportError as error:
+        raise HTTPException(
+            status_code=503,
+            detail="GATv2 preview requires compatible PyTorch and PyTorch Geometric installations.",
+        ) from error
+    except Exception as error:
+        logger.exception("GATv2 preview failed")
+        raise HTTPException(
+            status_code=500,
+            detail=f"GATv2 preview failed: {type(error).__name__}: {error}",
+        ) from error
+
+    return {
+        "mode": "gatv2_forward_pass_preview",
+        "repository": file.filename,
+        "target": {
+            "name": target_node["name"],
+            "qualified_name": target_node["qualified_name"],
+            "file": target_node["file"],
+            "line": target_node["line"],
+            "node_index": target_index,
+        },
+        "graph": {
+            **graph["statistics"],
+            **gat_inputs["statistics"],
+        },
+        "features": {
+            "names": gat_inputs["feature_names"],
+            "count": len(gat_inputs["feature_names"]),
+            "source_available_nodes": feature_result["statistics"]["nodes_with_source"],
+        },
+        "model": {
+            "architecture": "GATv2Conv",
+            "input_features": len(gat_inputs["feature_names"]),
+            "hidden_channels": model.hidden_channels,
+            "attention_heads": model.conv1.heads,
+            "embedding_dimension": int(output["node_embeddings"].shape[1]),
+            "candidate_pairs_processed": len(candidate_indices),
+            "forward_pass_completed": True,
+            "training_status": "untrained",
+            "prediction_status": "not_available",
+            "notice": (
+                "This is an integration preview using freshly initialized weights. "
+                "Its logits are not impact predictions and must not be interpreted "
+                "as model accuracy or evidence."
+            ),
+        },
     }
