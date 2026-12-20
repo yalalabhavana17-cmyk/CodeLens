@@ -28,7 +28,10 @@ def _row_key(row):
 
 
 def _load_packets():
-    packets = {}
+    # Multiple packet files for one experiment are expected when an original
+    # packet is preserved alongside a reproduced/reviewed packet. Keep every
+    # file and reconcile using the full target/candidate identity instead.
+    packets = []
     if not PACKET_DIR.exists():
         return packets
     for path in sorted(PACKET_DIR.glob("*.json")):
@@ -38,11 +41,7 @@ def _load_packets():
             raise ValueError(f"Could not read review packet {path.name}: {exc}") from exc
         experiment_id = packet.get("experiment_id")
         if experiment_id:
-            if experiment_id in packets:
-                raise ValueError(
-                    f"Multiple review packets use experiment_id {experiment_id!r}."
-                )
-            packets[experiment_id] = (path, packet)
+            packets.append((path, packet))
     return packets
 
 
@@ -90,9 +89,13 @@ def main():
     packet_candidate_counts = Counter()
     packet_status_counts = Counter()
     packet_labeled = {}
-    for experiment_id, (path, packet) in packets.items():
+    packet_label_conflicts = []
+    packet_names_by_experiment = defaultdict(list)
+    for path, packet in packets:
+        experiment_id = packet.get("experiment_id")
+        packet_names_by_experiment[experiment_id].append(path.name)
         candidates = packet.get("candidates", [])
-        packet_candidate_counts[experiment_id] = len(candidates)
+        packet_candidate_counts[experiment_id] += len(candidates)
         for candidate in candidates:
             status = candidate.get("review_status", "missing")
             packet_status_counts[status] += 1
@@ -102,7 +105,11 @@ def main():
                     packet.get("target_node_id"),
                     candidate.get("candidate_node_id"),
                 )
-                packet_labeled[key] = candidate.get("impact_label")
+                label = candidate.get("impact_label")
+                if key in packet_labeled and packet_labeled[key] != label:
+                    packet_label_conflicts.append((key, packet_labeled[key], label))
+                else:
+                    packet_labeled[key] = label
 
     dataset_labeled = {
         _row_key(row): row.get("impact_label")
@@ -118,8 +125,16 @@ def main():
     )
 
     print("\nREVIEW PACKET SUMMARY")
-    print("Packets found:", len(packets))
-    print("Total candidates in packets:", sum(packet_candidate_counts.values()))
+    print("Packet files found:", len(packets))
+    duplicate_packet_ids = {
+        experiment_id: names
+        for experiment_id, names in packet_names_by_experiment.items()
+        if len(names) > 1
+    }
+    print("Experiments with multiple packet files:", len(duplicate_packet_ids))
+    for experiment_id, names in sorted(duplicate_packet_ids.items()):
+        print(f"  {experiment_id}: {', '.join(names)}")
+    print("Total candidates across packet files:", sum(packet_candidate_counts.values()))
     print("Candidate review statuses:", dict(sorted(packet_status_counts.items())))
     print("Adjudicated packet candidates:", len(packet_labeled))
 
@@ -133,10 +148,13 @@ def main():
     print("Label mismatches:", len(label_mismatches))
     for key in label_mismatches:
         print("  LABEL MISMATCH:", key)
+    print("Conflicting labels across packet files:", len(packet_label_conflicts))
+    for conflict in packet_label_conflicts:
+        print("  PACKET LABEL CONFLICT:", conflict)
 
     problems = (
         duplicates or missing_evidence or missing_from_packets
-        or packet_without_dataset or label_mismatches
+        or packet_without_dataset or label_mismatches or packet_label_conflicts
     )
     print("\nAUDIT RESULT:", "CHECK REQUIRED" if problems else "STRUCTURAL CHECKS PASSED")
     print(
