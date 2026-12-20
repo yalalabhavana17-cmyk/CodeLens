@@ -4,6 +4,7 @@ import AgenticAnalysisView from "./components/AgenticAnalysisView";
 import AiImpactReportView from "./components/AiImpactReportView";
 import AskCodebaseView from "./components/AskCodebaseView";
 import ChangeImpactView from "./components/ChangeImpactView";
+import GATv2PreviewView from "./components/GATv2PreviewView";
 import { NavIcon } from "./components/Icons";
 import OverviewView from "./components/OverviewView";
 import RepositoryAnalysisView from "./components/RepositoryAnalysisView";
@@ -17,6 +18,7 @@ const MENU_ITEMS = [
   "AI Impact Report",
   "Ask Your Codebase",
   "Agentic Analysis",
+  "GATv2 Preview",
 ];
 
 function validateZipFile(file, emptyMessage) {
@@ -576,6 +578,17 @@ function App() {
               onClearMessages={() => {
                 setAskMessages([]);
                 setAskError("");
+              }}
+            />
+          )}
+
+          {activePage === "GATv2 Preview" && (
+            <GATv2PreviewView
+              file={selectedFile}
+              onSelectFile={(f) => {
+                setSelectedFile(f);
+                setAnalysis(null);
+                setError("");
               }}
             />
           )}
