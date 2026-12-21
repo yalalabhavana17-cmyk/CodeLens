@@ -223,7 +223,7 @@ function App() {
         target_function: targetFunction.trim(),
       });
 
-      const response = await fetch(
+      const response = await apiFetch(
         `${API_BASE_URL}/analyze-impact?${query.toString()}`,
         {
           method: "POST",
