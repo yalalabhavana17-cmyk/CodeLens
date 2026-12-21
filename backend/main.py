@@ -35,6 +35,7 @@ app = FastAPI(
     ),
     version="0.3.0",
 )
+app.add_middleware(AuthMiddleware)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=[origin.strip() for origin in os.getenv("FRONTEND_ORIGIN", "http://localhost:5173").split(",") if origin.strip()],
@@ -43,7 +44,6 @@ app.add_middleware(
     allow_headers=["*"],
 )
 app.include_router(auth_router)
-app.add_middleware(AuthMiddleware)
 
 MAX_UPLOAD_SIZE = 10 * 1024 * 1024  # 10 MB ZIP upload
 MAX_SOURCE_SIZE = 5 * 1024 * 1024   # 5 MB Python source total
