@@ -73,21 +73,40 @@ function App() {
   }, [session]);
 
   useEffect(() => {
-    if (!GOOGLE_CLIENT_ID || !window.google?.accounts?.id) return;
-    window.google.accounts.id.initialize({ client_id: GOOGLE_CLIENT_ID, callback: async ({ credential }) => {
-      setAuthLoading(true); setAuthError("");
-      try {
-        const response = await apiFetch(API_BASE_URL + "/auth/google", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ credential }) });
-        const data = await response.json();
-        if (!response.ok) throw new Error(data.detail || "Google sign-in failed.");
-        sessionStorage.setItem("codelens_session", data.access_token);
-        sessionStorage.setItem("codelens_user", JSON.stringify(data.user));
-        setSession(data.access_token); setCurrentUser(data.user);
-      } catch (error) { setAuthError(error.message || "Unable to sign in."); }
-      finally { setAuthLoading(false); }
-    }});
-    const button = document.getElementById("google-signin-button");
-    if (button) { button.innerHTML = ""; window.google.accounts.id.renderButton(button, { theme: "filled_black", size: "large", shape: "rectangular", text: "continue_with", width: 280 }); }
+    if (!GOOGLE_CLIENT_ID) return;
+    let cancelled = false;
+    const initializeGoogleSignIn = () => {
+      if (cancelled || !window.google?.accounts?.id) return;
+      window.google.accounts.id.initialize({ client_id: GOOGLE_CLIENT_ID, callback: async ({ credential }) => {
+        setAuthLoading(true); setAuthError("");
+        try {
+          const response = await fetch(API_BASE_URL + "/auth/google", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ credential }) });
+          const data = await response.json();
+          if (!response.ok) throw new Error(data.detail || "Google sign-in failed.");
+          sessionStorage.setItem("codelens_session", data.access_token);
+          sessionStorage.setItem("codelens_user", JSON.stringify(data.user));
+          setSession(data.access_token); setCurrentUser(data.user);
+        } catch (error) { setAuthError(error.message || "Unable to sign in."); }
+        finally { setAuthLoading(false); }
+      }});
+      const button = document.getElementById("google-signin-button");
+      if (button) { button.innerHTML = ""; window.google.accounts.id.renderButton(button, { theme: "filled_black", size: "large", shape: "rectangular", text: "continue_with", width: 280 }); }
+    };
+    if (window.google?.accounts?.id) {
+      initializeGoogleSignIn();
+    } else {
+      let script = document.querySelector('script[data-codelens-google="true"]');
+      if (!script) {
+        script = document.createElement("script");
+        script.src = "https://accounts.google.com/gsi/client";
+        script.async = true;
+        script.defer = true;
+        script.dataset.codelensGoogle = "true";
+        document.head.appendChild(script);
+      }
+      script.addEventListener("load", initializeGoogleSignIn, { once: true });
+    }
+    return () => { cancelled = true; };
   }, [session]);
 
   // Repository Analysis state
