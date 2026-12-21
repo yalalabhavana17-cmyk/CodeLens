@@ -30,7 +30,6 @@ Create a PostgreSQL database (Neon is the suggested managed provider). Set `DATA
 This feature stores account details and analysis activity metadata only. Uploaded ZIP files, source code, and analysis output are not persisted by this history layer.
 
 ## Deploy backend to Render
-
 1. Create a Render Web Service connected to this repository.
 2. Set root directory to `backend`, build command to `pip install -r requirements.txt`, and start command to `uvicorn main:app --host 0.0.0.0 --port $PORT`.
 3. Configure environment variables:
@@ -47,13 +46,11 @@ python -c "import secrets; print(secrets.token_urlsafe(48))"
 ```
 
 ## Deploy frontend to Vercel
-
 1. Import the repository into Vercel and set the project root directory to `frontend`.
 2. Add `VITE_API_BASE_URL` (your Render backend URL, no trailing slash) and `VITE_GOOGLE_CLIENT_ID` (same Google client ID).
 3. Deploy. Add the final Vercel origin to Google Authorized JavaScript origins and Render's `FRONTEND_ORIGIN`; redeploy the backend if you change its environment.
 
 ## Notes
-
 - Never commit real `.env` files or share API keys/secrets in chat.
 - The API requires a valid signed-in session for analysis endpoints. `/`, `/health`, API docs, and Google sign-in are public.
 - Analysis history is user-scoped and records endpoint activity timestamps, not analysis results.
