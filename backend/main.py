@@ -5,7 +5,7 @@ import json
 import time
 import io
 import zipfile
-from pathlib import PurePosixPath
+from pathlib import Path, PurePosixPath
 from impact_analyzer import analyze_change_impact
 from graph_builder import build_function_graph
 from feature_extractor import extract_node_features
@@ -20,6 +20,10 @@ from gemini_client import generate_content_with_retry, get_model_name
 from gemini_client import GeminiError, sanitize_error_text
 import logging
 import os
+from dotenv import load_dotenv
+
+load_dotenv(Path(__file__).resolve().parent / ".env", override=False)
+
 from auth import router as auth_router, AuthMiddleware
 
 logger = logging.getLogger(__name__)
