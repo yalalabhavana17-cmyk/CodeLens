@@ -56,6 +56,23 @@ function App() {
   const [authError, setAuthError] = useState("");
   const [authLoading, setAuthLoading] = useState(false);
   useEffect(() => {
+    if (!session) return;
+    apiFetch(API_BASE_URL + "/auth/me")
+      .then(async (response) => {
+        if (!response.ok) throw new Error("Session expired");
+        const data = await response.json();
+        setCurrentUser(data.user);
+        sessionStorage.setItem("codelens_user", JSON.stringify(data.user));
+      })
+      .catch(() => {
+        sessionStorage.removeItem("codelens_session");
+        sessionStorage.removeItem("codelens_user");
+        setSession("");
+        setCurrentUser(null);
+      });
+  }, [session]);
+
+  useEffect(() => {
     if (!GOOGLE_CLIENT_ID || !window.google?.accounts?.id) return;
     window.google.accounts.id.initialize({ client_id: GOOGLE_CLIENT_ID, callback: async ({ credential }) => {
       setAuthLoading(true); setAuthError("");
