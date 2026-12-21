@@ -19,6 +19,8 @@ from rag_retriever import build_retrieval_index, retrieve_from_index
 from gemini_client import generate_content_with_retry, get_model_name
 from gemini_client import GeminiError, sanitize_error_text
 import logging
+import os
+from auth import router as auth_router, AuthMiddleware
 
 logger = logging.getLogger(__name__)
 app = FastAPI(
@@ -31,11 +33,14 @@ app = FastAPI(
 )
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["http://localhost:5173"],
+    allow_origins=[origin.strip() for origin in os.getenv("FRONTEND_ORIGIN", "http://localhost:5173").split(",") if origin.strip()],
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
 )
+app.include_router(auth_router)
+app.add_middleware(AuthMiddleware)
+
 MAX_UPLOAD_SIZE = 10 * 1024 * 1024  # 10 MB ZIP upload
 MAX_SOURCE_SIZE = 5 * 1024 * 1024   # 5 MB Python source total
 MAX_FILES = 500
