@@ -14,3 +14,6 @@ frontend/dist/
 # Secrets and local configuration
 .env
 **/.env
+# Vite local environment files (keep .env.example tracked)
+frontend/.env.local
+frontend/.env.*.local
