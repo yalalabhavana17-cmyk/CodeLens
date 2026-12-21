@@ -1,6 +1,5 @@
 import os
 from datetime import datetime, timedelta, timezone
-from typing import Optional
 
 import jwt
 from fastapi import APIRouter, HTTPException, Request
@@ -21,7 +20,7 @@ class User(Base):
     id: Mapped[str] = mapped_column(String(255), primary_key=True)
     email: Mapped[str] = mapped_column(String(320), unique=True, index=True)
     name: Mapped[str] = mapped_column(String(255), default="")
-    picture: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    picture: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
     last_login_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
 
@@ -37,9 +36,9 @@ class AnalysisEvent(Base):
 def _database_url():
     value = os.getenv("DATABASE_URL", "").strip()
     if value.startswith("postgres://"):
-        value = value.replace("postgres://", "postgresql+psycopg://", 1)
-    elif value.startswith("postgresql://"):
-        value = value.replace("postgresql://", "postgresql+psycopg://", 1)
+        return value.replace("postgres://", "postgresql+psycopg://", 1)
+    if value.startswith("postgresql://"):
+        return value.replace("postgresql://", "postgresql+psycopg://", 1)
     return value
 
 
@@ -49,7 +48,7 @@ SessionLocal = sessionmaker(bind=engine, expire_on_commit=False) if engine else 
 router = APIRouter(prefix="/auth", tags=["authentication"])
 
 
-def _ensure_database():
+def ensure_database():
     if engine is None:
         raise HTTPException(status_code=503, detail="DATABASE_URL is not configured.")
     Base.metadata.create_all(bind=engine)
@@ -63,25 +62,18 @@ def _jwt_secret():
 
 
 def _public_user(user):
-    return {
-        "id": user.id,
-        "email": user.email,
-        "name": user.name,
-        "picture": user.picture,
-    }
+    return {"id": user.id, "email": user.email, "name": user.name, "picture": user.picture}
 
 
 @router.post("/google")
 def google_login(payload: dict):
-    _ensure_database()
+    ensure_database()
     client_id = os.getenv("GOOGLE_CLIENT_ID", "").strip()
     credential = payload.get("credential")
     if not client_id or not credential:
         raise HTTPException(status_code=400, detail="Google sign-in is not configured.")
     try:
-        claims = id_token.verify_oauth2_token(
-            credential, google_requests.Request(), audience=client_id
-        )
+        claims = id_token.verify_oauth2_token(credential, google_requests.Request(), audience=client_id)
     except Exception:
         raise HTTPException(status_code=401, detail="Google credential is invalid or expired.")
     email = (claims.get("email") or "").strip().lower()
@@ -92,14 +84,8 @@ def google_login(payload: dict):
         user = db.get(User, claims["sub"])
         now = datetime.now(timezone.utc)
         if user is None:
-            user = User(
-                id=claims["sub"],
-                email=email,
-                name=claims.get("name", ""),
-                picture=claims.get("picture"),
-                created_at=now,
-                last_login_at=now,
-            )
+            user = User(id=claims["sub"], email=email, name=claims.get("name", ""),
+                        picture=claims.get("picture"), created_at=now, last_login_at=now)
             db.add(user)
         else:
             user.email = email
@@ -112,48 +98,14 @@ def google_login(payload: dict):
 
     token = jwt.encode(
         {"sub": profile["id"], "exp": datetime.now(timezone.utc) + timedelta(hours=8)},
-        _jwt_secret(),
-        algorithm="HS256",
+        _jwt_secret(), algorithm="HS256"
     )
     return {"access_token": token, "token_type": "bearer", "user": profile}
 
 
-class AuthMiddleware(BaseHTTPMiddleware):
-    PUBLIC_PATHS = {"/", "/health", "/docs", "/openapi.json", "/redoc", "/auth/google}
-
-    async def dispatch(self, request: Request, call_next):
-        path = request.url.path
-        if path in self.PUBLIC_PATHS or path.startswith("/docs/") or request.method == "OPTIONS:
-            return await call_next(request)
-
-        header = request.headers.get("authorization", "")
-        if not header.lower().startswith("bearer "):
-            return JSONResponse({"detail": "Please sign in with Google to continue."}, status_code=401)
-        try:
-            claims = jwt.decode(header.split(" ", 1)[1], _jwt_secret(), algorithms=["HS256"])
-        except Exception:
-            return JSONResponse({"detail": "Your session is invalid or expired. Please sign in again."}, status_code=401)
-
-        request.state.user_id = claims["sub"]
-        response = await call_next(request)
-
-        if response.status_code < 400 and (
-            path.startswith("/analyze") or path.startswith("/agent/") or path.startswith("/ask")
-        ):
-            try:
-                _ensure_database()
-                with SessionLocal() as db:
-                    db.add(AnalysisEvent(user_id=claims["sub"], action=path))
-                    db.commit()
-            except Exception:
-                # A history write must not turn a successful analysis into a failed response.
-                pass
-        return response
-
-
 @router.get("/me")
 def current_user(request: Request):
-    _ensure_database()
+    ensure_database()
     user_id = getattr(request.state, "user_id", None)
     if not user_id:
         raise HTTPException(status_code=401, detail="Not authenticated.")
@@ -166,17 +118,39 @@ def current_user(request: Request):
 
 @router.get("/history")
 def analysis_history(request: Request):
-    _ensure_database()
+    ensure_database()
     user_id = getattr(request.state, "user_id", None)
     if not user_id:
         raise HTTPException(status_code=401, detail="Not authenticated.")
     with SessionLocal() as db:
-        rows = db.query(AnalysisEvent).filter(
-            AnalysisEvent.user_id == user_id
-        ).order_by(desc(AnalysisEvent.created_at)).limit(50).all()
-        return {
-            "history": [
-                {"action": row.action, "created_at": row.created_at.isoformat()}
-                for row in rows
-            ]
-        }
+        rows = db.query(AnalysisEvent).filter(AnalysisEvent.user_id == user_id).order_by(desc(AnalysisEvent.created_at)).limit(50).all()
+        return {"history": [{"action": row.action, "created_at": row.created_at.isoformat()} for row in rows]}
+
+
+class AuthMiddleware(BaseHTTPMiddleware):
+    PUBLIC_PATHS = {"/", "/health", "/docs", "/openapi.json", "/redoc", "/auth/google"}
+
+    async def dispatch(self, request: Request, call_next):
+        path = request.url.path
+        if path in self.PUBLIC_PATHS or path.startswith("/docs/") or request.method == "OPTIONS":
+            return await call_next(request)
+
+        header = request.headers.get("authorization", "")
+        if not header.lower().startswith("bearer "):
+            return JSONResponse({"detail": "Please sign in with Google to continue."}, status_code=401)
+        try:
+            claims = jwt.decode(header.split(" ", 1)[1], _jwt_secret(), algorithms=["HS256"])
+        except Exception:
+            return JSONResponse({"detail": "Your session is invalid or expired. Please sign in again."}, status_code=401)
+
+        request.state.user_id = claims["sub"]
+        response = await call_next(request)
+        if response.status_code < 400 and (path.startswith("/analyze") or path.startswith("/agent/") or path.startswith("/ask")):
+            try:
+                ensure_database()
+                with SessionLocal() as db:
+                    db.add(AnalysisEvent(user_id=claims["sub"], action=path))
+                    db.commit()
+            except Exception:
+                pass
+        return response
