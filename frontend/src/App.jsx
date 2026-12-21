@@ -60,7 +60,7 @@ function App() {
     window.google.accounts.id.initialize({ client_id: GOOGLE_CLIENT_ID, callback: async ({ credential }) => {
       setAuthLoading(true); setAuthError("");
       try {
-        const response = await fetch(API_BASE_URL + "/auth/google", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ credential }) });
+        const response = await apiFetch(API_BASE_URL + "/auth/google", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ credential }) });
         const data = await response.json();
         if (!response.ok) throw new Error(data.detail || "Google sign-in failed.");
         sessionStorage.setItem("codelens_session", data.access_token);
@@ -281,7 +281,7 @@ function App() {
         target_function: aiTargetFunction.trim(),
       });
 
-      const response = await fetch(
+      const response = await apiFetch(
         `${API_BASE_URL}/analyze-impact-ai?${query.toString()}`,
         {
           method: "POST",
@@ -339,7 +339,7 @@ function App() {
         question: submittedQuestion,
       });
 
-      const response = await fetch(
+      const response = await apiFetch(
         `${API_BASE_URL}/ask-codebase?${query.toString()}`,
         {
           method: "POST",
@@ -404,7 +404,7 @@ function App() {
         request: agentRequest.trim(),
       });
 
-      const response = await fetch(
+      const response = await apiFetch(
         `${API_BASE_URL}/${agentMode === "quick" ? "quick-analyze" : "agent/analyze"}?${query.toString()}`,
         {
           method: "POST",
