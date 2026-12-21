@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import "./App.css";
 import AgenticAnalysisView from "./components/AgenticAnalysisView";
 import AiImpactReportView from "./components/AiImpactReportView";
@@ -9,7 +9,14 @@ import { NavIcon } from "./components/Icons";
 import OverviewView from "./components/OverviewView";
 import RepositoryAnalysisView from "./components/RepositoryAnalysisView";
 
-const API_BASE_URL = "http://127.0.0.1:8000";
+const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || "http://127.0.0.1:8000";
+const GOOGLE_CLIENT_ID = import.meta.env.VITE_GOOGLE_CLIENT_ID || "";
+async function apiFetch(url, options = {}) {
+ const headers = new Headers(options.headers || {});
+ const token = sessionStorage.getItem("codelens_session");
+ if (token) headers.set("Authorization", "Bearer " + token);
+ return fetch(url, { ...options, headers });
+}
 
 const MENU_ITEMS = [
   "Overview",
@@ -42,6 +49,29 @@ async function parseErrorResponse(response, fallbackMessage) {
 
 function App() {
   const [activePage, setActivePage] = useState("Overview");
+  const [session, setSession] = useState(() => sessionStorage.getItem("codelens_session") || "");
+  const [currentUser, setCurrentUser] = useState(() => {
+    try { return JSON.parse(sessionStorage.getItem("codelens_user") || "null"); } catch { return null; }
+  });
+  const [authError, setAuthError] = useState("");
+  const [authLoading, setAuthLoading] = useState(false);
+  useEffect(() => {
+    if (!GOOGLE_CLIENT_ID || !window.google?.accounts?.id) return;
+    window.google.accounts.id.initialize({ client_id: GOOGLE_CLIENT_ID, callback: async ({ credential }) => {
+      setAuthLoading(true); setAuthError("");
+      try {
+        const response = await fetch(API_BASE_URL + "/auth/google", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ credential }) });
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.detail || "Google sign-in failed.");
+        sessionStorage.setItem("codelens_session", data.access_token);
+        sessionStorage.setItem("codelens_user", JSON.stringify(data.user));
+        setSession(data.access_token); setCurrentUser(data.user);
+      } catch (error) { setAuthError(error.message || "Unable to sign in."); }
+      finally { setAuthLoading(false); }
+    }});
+    const button = document.getElementById("google-signin-button");
+    if (button) { button.innerHTML = ""; window.google.accounts.id.renderButton(button, { theme: "filled_black", size: "large", shape: "rectangular", text: "continue_with", width: 280 }); }
+  }, [session]);
 
   // Repository Analysis state
   const [selectedFile, setSelectedFile] = useState(null);
@@ -138,7 +168,7 @@ function App() {
     setAnalysis(null);
 
     try {
-      const response = await fetch(`${API_BASE_URL}/analyze-repository`, {
+      const response = await apiFetch(`${API_BASE_URL}/analyze-repository`, {
         method: "POST",
         body: formData,
       });
@@ -402,6 +432,21 @@ function App() {
     }
   }
 
+  function handleSignOut() {
+    sessionStorage.removeItem("codelens_session"); sessionStorage.removeItem("codelens_user");
+    setSession(""); setCurrentUser(null); setActivePage("Overview");
+  }
+  if (!session || !currentUser) return (
+    <div className="auth-screen"><section className="auth-panel">
+      <div className="ide-brand-mark auth-mark">CL</div>
+      <p className="eyebrow">AGENTIC RAG &amp; IMPACT ANALYSIS</p><h1>Welcome to CodeLens</h1>
+      <p className="muted-copy">Sign in with Google to analyze repositories and access your private analysis history.</p>
+      {!GOOGLE_CLIENT_ID ? <p className="auth-error">Set VITE_GOOGLE_CLIENT_ID in the frontend environment to enable sign-in.</p> : <div id="google-signin-button" className="google-signin-button" />}
+      {authLoading && <p className="muted-copy">Signing you in…</p>}
+      {authError && <p className="auth-error">{authError}</p>}
+    </section></div>
+  );
+
   const isBusy =
     loading || impactLoading || aiImpactLoading || askLoading || agentLoading;
 
@@ -471,8 +516,9 @@ function App() {
               </span>
             )}
             <div className="topbar-user">
-              <span className="user-avatar">CL</span>
-              <span>Research Workspace</span>
+              {currentUser.picture ? <img className="user-avatar user-photo" src={currentUser.picture} alt="" /> : <span className="user-avatar">{(currentUser.name || "U").slice(0, 1).toUpperCase()}</span>}
+              <span>{currentUser.name || currentUser.email}</span>
+              <button type="button" className="signout-button" onClick={handleSignOut}>Sign out</button>
             </div>
           </div>
         </header>
