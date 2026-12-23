@@ -219,7 +219,11 @@ def groq_chat_completion(prompt: str) -> tuple[str, str]:
     request = urllib.request.Request(
         "https://api.groq.com/openai/v1/chat/completions",
         data=payload,
-        headers={"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"},
+        headers={
+            "Authorization": f"Bearer {api_key}",
+            "Content-Type": "application/json",
+            "User-Agent": "CodeLens-Benchmark/0.1",
+        },
         method="POST",
     )
     last_error = None
