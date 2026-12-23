@@ -101,25 +101,28 @@ def analyze_dependencies(file_sources):
     # ---------------------------------------------------------
     # 2. Resolve repository module paths.
     # ---------------------------------------------------------
+    # Normalize repository paths once and build a suffix index. The previous
+    # implementation converted and scanned every parsed path for every import,
+    # which became prohibitively expensive on large repositories such as Pydantic.
+    module_file_index = {}
+    for candidate in parsed_files:
+        normalized = PurePosixPath(candidate).as_posix()
+        if not normalized.endswith(".py"):
+            continue
+        module_stem = normalized[:-3]
+        parts = module_stem.split("/")
+        for start in range(len(parts)):
+            suffix = "/".join(parts[start:])
+            module_file_index.setdefault(suffix, []).append(candidate)
+
     def matching_module_files(module):
         if not module:
             return []
 
-        module_path = str(
-            PurePosixPath(module.replace(".", "/"))
-        )
-
-        return [
-            candidate
-            for candidate in parsed_files
-            if (
-                str(PurePosixPath(candidate))
-                == module_path + ".py"
-                or str(PurePosixPath(candidate)).endswith(
-                    "/" + module_path + ".py"
-                )
-            )
-        ]
+        module_path = PurePosixPath(
+            module.replace(".", "/")
+        ).as_posix()
+        return module_file_index.get(module_path, [])
 
     # ---------------------------------------------------------
     # 3. Collect imports and calls, preserving nested context.
