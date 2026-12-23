@@ -227,7 +227,9 @@ def groq_chat_completion(prompt: str) -> tuple[str, str]:
         method="POST",
     )
     last_error = None
-    for attempt in range(2):
+    # Groq's free/on-demand TPM quota is a rolling window. Honor its explicit
+    # retry delay instead of recording a transient 429 as a failed benchmark case.
+    for attempt in range(5):
         try:
             with urllib.request.urlopen(request, timeout=120) as response:
                 result = json.loads(response.read().decode("utf-8"))
@@ -237,14 +239,31 @@ def groq_chat_completion(prompt: str) -> tuple[str, str]:
             return content, model
         except urllib.error.HTTPError as error:
             detail = error.read().decode("utf-8", errors="replace")
+            if error.code == 429:
+                import re
+                match = re.search(r"Please try again in ([0-9.]+)s", detail)
+                wait_seconds = float(match.group(1)) if match else min(15 * (attempt + 1), 60)
+                wait_seconds = min(max(wait_seconds + 1.0, 2.0), 90.0)
+                last_error = RuntimeError(
+                    f"Groq API HTTP 429 after waiting {wait_seconds:.1f}s: {detail[:700]}"
+                )
+                if attempt < 4:
+                    print(
+                        f"  Groq TPM limit reached; waiting {wait_seconds:.1f}s "
+                        f"before retry {attempt + 1}/4...",
+                        flush=True,
+                    )
+                    time.sleep(wait_seconds)
+                    continue
+                break
             if error.code < 500:
                 raise RuntimeError(f"Groq API HTTP {error.code}: {detail[:900]}") from error
             last_error = RuntimeError(f"Groq API HTTP {error.code}: {detail[:900]}")
         except (urllib.error.URLError, TimeoutError, KeyError, IndexError, json.JSONDecodeError) as error:
             last_error = error
-        if attempt == 0:
-            time.sleep(2)
-    raise RuntimeError(f"Groq request failed after retry: {last_error}")
+        if attempt < 4:
+            time.sleep(min(2 ** attempt, 15))
+    raise RuntimeError(f"Groq request failed after retries: {last_error}")
 
 
 def llm_only_run(target: dict[str, str], sources: dict[str, str],
